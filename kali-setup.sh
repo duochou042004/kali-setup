@@ -76,7 +76,7 @@ STEPS+=(
 [[ "$DISTRO_ID" == debian ]] && STEPS+=("GNOME giống Kali (extension + tweak)|setup_gnome")
 STEPS+=("apt update/upgrade/clean|system_upgrade")
 
-# Banner kiểu prompt Kali: ┌──(kali-setup v1.4.0)
+# Banner kiểu prompt Kali: ┌──(kali-setup v1.4.1)
 hr() { local s; printf -v s '%*s' "$1" ''; printf '%s' "${s// /─}"; }  # hr N: N ký tự ─
 banner() {
   local title="(kali-setup ${SETUP_VERSION})" width=64
@@ -202,7 +202,7 @@ zsh --version
 )
 
 # Ubuntu/Debian: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck, pipx)
-CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 shellcheck pipx)
+CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx)
 install_cli_tools() ( set -e
 local p missing=()
 for p in "${CLI_TOOLS[@]}"; do
@@ -219,6 +219,7 @@ else
   echo "Đã có đủ: ${CLI_TOOLS[*]}"
 fi
 python --version
+pip --version
 shellcheck --version | sed -n 2p
 pipx --version
 )

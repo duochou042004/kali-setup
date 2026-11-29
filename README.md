@@ -32,7 +32,7 @@ Thay `main` bằng tag (xem [Releases](https://github.com/duochou042004/kali-set
 `install.sh` của tag nào tự lấy `kali-setup.sh` + `dotfiles/` của đúng tag đó:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/v1.4.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/v1.4.1/install.sh | bash
 ```
 
 Mỗi GitHub Release có sẵn lệnh cài kèm checksum (`KALI_SETUP_SHA256`) và file `SHA256SUMS`.
@@ -42,7 +42,7 @@ Mỗi GitHub Release có sẵn lệnh cài kèm checksum (`KALI_SETUP_SHA256`) v
 ### Khi chạy trông như thế nào
 
 ```text
-┌──(kali-setup v1.4.0)──────────────────────────────────────────
+┌──(kali-setup v1.4.1)──────────────────────────────────────────
 │ Distro  : Ubuntu 24.04.3 LTS (ubuntu 24.04 noble)
 │ User    : duong@laptop
 │ Số bước : 17 (gồm bước chuẩn bị môi trường giống Kali)
@@ -87,7 +87,7 @@ Xong sẽ có tiếng bíp + thông báo desktop (`notify-send`, nếu có). T�
 | .NET 10 | repo Microsoft `debian/13` | repo Microsoft `debian/<VERSION_ID>` | gói Ubuntu / `ppa:dotnet/backports` |
 | Repo WARP | `trixie` | codename (fallback `trixie`) | codename (fallback `noble`) |
 | `im-config` | `-w` | `-w` nếu có, không thì `-n` | `-w` nếu có, không thì `-n` |
-| Công cụ CLI (`wl-clipboard xclip python3-jsonschema python-is-python3 shellcheck pipx`) | — | cài nếu thiếu | cài nếu thiếu |
+| Công cụ CLI (`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`) | — | cài nếu thiếu | cài nếu thiếu |
 | Gỡ Java/.NET 6 cũ | gỡ (Kali có sẵn) | chỉ gỡ gói đang cài, không có thì bỏ qua | chỉ gỡ gói đang cài, không có thì bỏ qua |
 | GNOME extension + tweak | — (đã có sẵn) | cài + bật như Kali ([xem dưới](#gnome-giống-kali-debian)) | — (dùng bộ của Ubuntu) |
 
@@ -102,8 +102,8 @@ Trên Ubuntu/Debian, bước **"Chuẩn bị môi trường giống Kali"** ch�
 Nếu bước này lỗi, script dừng luôn (các bước sau phụ thuộc vào nó).
 
 Tiếp theo là bước **"Cài công cụ CLI"**: kiểm tra và cài gói còn thiếu trong
-`wl-clipboard xclip python3-jsonschema python-is-python3 shellcheck pipx`
-(`wl-copy`/`xclip` cho clipboard Wayland/X11, lệnh `python` trỏ tới `python3`).
+`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`
+(`wl-copy`/`xclip` cho clipboard Wayland/X11; giống Kali: `python` trỏ tới `python3`, có `pip`/`pip3` và `python -m venv`).
 
 ### Node.js + pnpm
 

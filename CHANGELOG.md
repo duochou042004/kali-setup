@@ -3,6 +3,11 @@
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/).
 Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 
+## [v1.4.1] - 2026-11-29
+
+### Thay đổi
+- Ubuntu/Debian: bước "Cài công cụ CLI" cài thêm `python3-pip python3-venv` để giống Kali — có lệnh `pip`/`pip3` và `python -m venv` chạy được (trước đây chỉ có `python`/`python3`). Smoke test kiểm tra `pip`, `pip3` và tạo venv.
+
 ## [v1.4.0] - 2026-11-20
 
 ### Thay đổi

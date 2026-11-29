@@ -106,8 +106,10 @@ check "SDKMAN được nạp trong ~/.zshrc" grep -q sdkman-init /home/tester/.z
 [[ "$ID" != kali ]] && check "/etc/zsh/zprofile nạp /etc/profile" \
   grep -qxF "emulate sh -c '. /etc/profile'" /etc/zsh/zprofile
 if [[ "$ID" != kali ]]; then
-  check "công cụ CLI: wl-copy xclip python shellcheck pipx" \
-    bash -c 'for c in wl-copy xclip python shellcheck pipx; do command -v $c || exit 1; done; python -c "import jsonschema"'
+  check "công cụ CLI: wl-copy xclip python pip pip3 shellcheck pipx" \
+    bash -c 'for c in wl-copy xclip python pip pip3 shellcheck pipx; do command -v $c || exit 1; done; python -c "import jsonschema"'
+  check "python -m venv dùng được (như Kali)" \
+    bash -c 'd=$(mktemp -d) && python -m venv "$d/v" && "$d/v/bin/pip" --version && rm -rf "$d"'
   # Ubuntu/Debian cài mới không có Java/.NET => các bước gỡ/dọn được bỏ qua có lý do
   check "Ubuntu/Debian: bước gỡ Java bỏ qua có lý do" grep -q '^  ⊘ Gỡ Java cũ (apt): .*không có sẵn Java' <<<"$log"
   check "Ubuntu/Debian: bước gỡ .NET 6 bỏ qua có lý do" grep -q '^  ⊘ Gỡ .NET 6: .*không có sẵn .NET 6' <<<"$log"
