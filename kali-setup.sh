@@ -54,8 +54,9 @@ is_kali() { [[ "$DISTRO_ID" == kali ]]; }
 # ---------- Danh sách bước ("Tên bước|tên_hàm", chạy theo thứ tự) ----------
 STEPS=()
 # Ubuntu/Debian: dựng môi trường giống Kali TRƯỚC (xem phần "Chạy" bên dưới)
-is_kali || STEPS+=("Chuẩn bị môi trường giống Kali (gói nền + zsh)|prepare_env"
-                  "Cài công cụ CLI (clipboard, Python, shellcheck, pipx)|install_cli_tools")
+is_kali || STEPS+=("Chuẩn bị môi trường giống Kali (gói nền + zsh)|prepare_env")
+# Mọi distro (Kali cài mới cũng thiếu wl-clipboard, shellcheck...)
+STEPS+=("Cài công cụ CLI (clipboard, Python, shellcheck, pipx)|install_cli_tools")
 STEPS+=(
   "Gỡ Java cũ (apt)|remove_java"
   "Gỡ .NET 6|remove_dotnet6"
@@ -201,7 +202,7 @@ getent passwd "$USER" | cut -d: -f7
 zsh --version
 )
 
-# Ubuntu/Debian: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck, pipx)
+# Mọi distro: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck, pipx)
 CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx)
 install_cli_tools() ( set -e
 local p missing=()

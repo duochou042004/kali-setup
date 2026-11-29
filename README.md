@@ -87,7 +87,7 @@ Xong sẽ có tiếng bíp + thông báo desktop (`notify-send`, nếu có). T�
 | .NET 10 | repo Microsoft `debian/13` | repo Microsoft `debian/<VERSION_ID>` | gói Ubuntu / `ppa:dotnet/backports` |
 | Repo WARP | `trixie` | codename (fallback `trixie`) | codename (fallback `noble`) |
 | `im-config` | `-w` | `-w` nếu có, không thì `-n` | `-w` nếu có, không thì `-n` |
-| Công cụ CLI (`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`) | — | cài nếu thiếu | cài nếu thiếu |
+| Công cụ CLI (`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`) | cài nếu thiếu | cài nếu thiếu | cài nếu thiếu |
 | Gỡ Java/.NET 6 cũ | gỡ (Kali có sẵn) | chỉ gỡ gói đang cài, không có thì bỏ qua | chỉ gỡ gói đang cài, không có thì bỏ qua |
 | GNOME extension + tweak | — (đã có sẵn) | cài + bật như Kali ([xem dưới](#gnome-giống-kali-debian)) | — (dùng bộ của Ubuntu) |
 
@@ -101,7 +101,7 @@ Trên Ubuntu/Debian, bước **"Chuẩn bị môi trường giống Kali"** ch�
 
 Nếu bước này lỗi, script dừng luôn (các bước sau phụ thuộc vào nó).
 
-Tiếp theo là bước **"Cài công cụ CLI"**: kiểm tra và cài gói còn thiếu trong
+Tiếp theo là bước **"Cài công cụ CLI"** (chạy trên cả Kali, vì Kali cài mới cũng thiếu `wl-clipboard`, `shellcheck`...): kiểm tra và cài gói còn thiếu trong
 `wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`
 (`wl-copy`/`xclip` cho clipboard Wayland/X11; giống Kali: `python` trỏ tới `python3`, có `pip`/`pip3` và `python -m venv`).
 
