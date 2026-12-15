@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/main/install.sh | bash
 #
 # Script này KHÔNG thay đổi kali-setup.sh. Nó chỉ:
-#   1. Kiểm tra môi trường (bash, user thường, Kali, có terminal, công cụ cần thiết)
+#   1. Kiểm tra môi trường (bash, user thường, distro hỗ trợ, có terminal, công cụ cần thiết)
 #   2. Tải TRỌN VẸN kali-setup.sh về thư mục tạm, kiểm tra cú pháp (+ checksum nếu có)
 #   3. Chạy kali-setup.sh như khi chạy ./kali-setup.sh, với stdin nối vào terminal
 #
@@ -17,7 +17,8 @@
 #   KALI_SETUP_REF=main         branch / tag / commit SHA        (mặc định: phiên bản của chính install.sh)
 #   KALI_SETUP_URL=https://...  URL đầy đủ tới kali-setup.sh (ghi đè REPO/REF)
 #   KALI_SETUP_SHA256=<hash>    bắt buộc khớp SHA-256 trước khi chạy
-#   KALI_SETUP_FORCE=1          cho phép chạy trên hệ không phải Kali
+#   KALI_SETUP_FORCE=1          thử distro khác theo ID_LIKE (họ Ubuntu/Debian/Fedora)
+#   KALI_SETUP_CONTAINER=docker Debian: cài Docker thay Podman không cần hỏi (podman | docker)
 
 # Bị pipe vào sh/dash thay vì bash: không thể tự exec lại (không có file), nên báo và thoát
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -50,14 +51,14 @@ main() {
     die "Không chạy bằng sudo/root. Chạy lại bằng user thường: $one_liner"
   fi
 
-  # Hỗ trợ Kali, Ubuntu, Debian (kali-setup.sh tự xử lý khác biệt giữa các distro)
+  # Hỗ trợ Kali, Ubuntu, Debian, Fedora (kali-setup.sh tự xử lý khác biệt; Fedora nạp thêm fedora-setup.sh)
   local os_id=""
   [[ -r /etc/os-release ]] && os_id="$(. /etc/os-release && echo "${ID:-}")"
   case "$os_id" in
-    kali|ubuntu|debian) info "Distro: $os_id" ;;
+    kali|ubuntu|debian|fedora) info "Distro: $os_id" ;;
     *)
       [[ "${KALI_SETUP_FORCE:-0}" == "1" ]] \
-        || die "Distro '${os_id:-unknown}' chưa hỗ trợ (chỉ Kali, Ubuntu, Debian). Đặt KALI_SETUP_FORCE=1 để thử."
+        || die "Distro '${os_id:-unknown}' chưa hỗ trợ (chỉ Kali, Ubuntu, Debian, Fedora). Đặt KALI_SETUP_FORCE=1 để thử."
       warn "Distro '${os_id:-unknown}' chưa hỗ trợ - vẫn thử vì KALI_SETUP_FORCE=1"
       ;;
   esac
@@ -69,9 +70,10 @@ main() {
   fi
 
   command -v sudo >/dev/null 2>&1 \
-    || die "Thiếu 'sudo'. Debian: su - -c 'apt install sudo && usermod -aG sudo $USER' rồi đăng nhập lại."
+    || die "Thiếu 'sudo'. Debian: su - -c 'apt install sudo && usermod -aG sudo $USER'; Fedora: su - -c 'dnf install sudo && usermod -aG wheel $USER' - rồi đăng nhập lại."
 
-  # Gói nền (git, curl, zsh, zip...) do kali-setup.sh tự cài; ở đây chỉ cần curl/wget khi phải tải
+  # Gói nền (git, curl, zsh, zip...) do kali-setup.sh tự cài; ở đây chỉ cần curl/wget khi phải tải.
+  # Tài nguyên đi kèm (dotfiles/, fedora-setup.sh) kali-setup.sh tự lấy từ cùng nguồn/phiên bản.
 
   # --- 2. Lấy kali-setup.sh -----------------------------------------------
 
@@ -88,7 +90,7 @@ main() {
     [[ -f "$local_copy" ]] || local_copy=""
   fi
 
-  # Cho kali-setup.sh biết lấy tài nguyên đi kèm (dotfiles/) ở đâu, cùng nguồn/phiên bản với nó
+  # Cho kali-setup.sh biết lấy tài nguyên đi kèm (dotfiles/, fedora-setup.sh) ở đâu, cùng nguồn/phiên bản với nó
   if [[ -n "$local_copy" ]]; then
     info "Dùng bản cục bộ: $local_copy"
     cp -- "$local_copy" "$script"

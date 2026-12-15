@@ -3,6 +3,16 @@
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/).
 Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 
+## [v1.5.0] - 2026-12-15
+
+### Thêm
+- **Fedora** (thử trên Fedora 45): cùng lệnh cài; `kali-setup.sh` nhận diện Fedora rồi nạp các bước riêng từ **`fedora-setup.sh`** (tải cùng phiên bản, kiểm tra cú pháp). Kết quả giống Debian: zsh + `.zshrc` Kali, công cụ CLI, Java/SDKMAN, .NET 10 (gói Fedora), Node 26 + pnpm, gh (repo `gh-cli`), glab (gói Fedora), WARP, Podman + podman-compose, fcitx5 + Unikey (`fcitx5-autostart` + imsettings), GNOME extension + tweak như Kali (theme GTK3 `adw-gtk3-dark`; repo Fedora không có DING và Extension Manager). WARP tự lùi về repo của bản Fedora gần nhất khi Cloudflare chưa có repo cho bản đang dùng.
+- **Debian**: bước "Cài Podman hoặc Docker (chọn)" — hỏi cài Podman (repo Debian, bản 5.4.x khá cũ) hay **Docker** (Docker Engine + CLI + buildx/compose plugin từ repo chính chủ `download.docker.com`, theo hướng dẫn chính thức, thêm user vào nhóm `docker`). Không trả lời trong 60s => Podman. Chọn sẵn: `KALI_SETUP_CONTAINER=podman|docker`.
+- CI/`tests/run-local.sh`: smoke test thêm Fedora 45 và Debian 13 nhánh Docker. Release kèm `fedora-setup.sh` (có trong `SHA256SUMS`).
+
+### Thay đổi
+- Bước "GNOME giống Kali": tách phần chung (VPN IP, bật extension, gsettings override) dùng cho cả Debian và Fedora; nhận cả UUID AppIndicator gốc (`appindicatorsupport@rgcjonas.gmail.com`).
+
 ## [v1.4.1] - 2026-11-29
 
 ### Thay đổi

@@ -46,12 +46,12 @@ jobs:
             grep -q "\"$tag\"[[:space:]]*# @release-ref" "$f" \
               || { echo "::error file=$f::chưa ghim \"$tag\" - hãy tạo tag bằng scripts/release.sh"; exit 1; }
           done
-          bash -n install.sh && bash -n kali-setup.sh
+          bash -n install.sh && bash -n kali-setup.sh && bash -n fedora-setup.sh
 
       - name: SHA256SUMS + ghi chú phát hành
         run: |
           tag="$TAG"
-          sha256sum install.sh kali-setup.sh dotfiles/* > SHA256SUMS
+          sha256sum install.sh kali-setup.sh fedora-setup.sh dotfiles/* > SHA256SUMS
           ks_sha="$(sha256sum kali-setup.sh | cut -d' ' -f1)"
           raw="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}"
           {
@@ -77,4 +77,4 @@ jobs:
         run: |
           gh release create "$TAG" --title "kali-setup $TAG" \
             --notes-file NOTES.md --verify-tag \
-            install.sh kali-setup.sh SHA256SUMS
+            install.sh kali-setup.sh fedora-setup.sh SHA256SUMS

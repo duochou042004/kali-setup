@@ -2,8 +2,9 @@
 # Lỡ chạy bằng "zsh kali-setup.sh" / "sh kali-setup.sh" thì tự chạy lại bằng bash
 [ -z "$BASH_VERSION" ] && exec bash "$0" "$@"
 # kali-setup.sh - Setup developer chuẩn sau khi cài mới Kali Linux
-# Hỗ trợ: Kali (chuẩn gốc), Ubuntu, Debian. Với Ubuntu/Debian script cài gói nền
+# Hỗ trợ: Kali (chuẩn gốc), Ubuntu, Debian, Fedora. Với Ubuntu/Debian/Fedora script cài gói nền
 # và zsh + cấu hình shell giống Kali TRƯỚC, rồi mới chạy các bước như trên Kali.
+# Fedora (dnf/rpm) dùng các bước riêng trong fedora-setup.sh, được nạp khi nhận diện ra Fedora.
 # Cách chạy (user thường, KHÔNG dùng sudo):  chmod +x kali-setup.sh && ./kali-setup.sh
 
 # Phiên bản: "main" trên nhánh main; scripts/release.sh đổi thành tag (vd "v1.2.0") trong commit phát hành
@@ -27,23 +28,37 @@ fi
 LOG="$HOME/kali-setup.log"
 exec > >(tee -a "$LOG") 2>&1
 
+# Nơi lấy tài nguyên đi kèm (dotfiles/, fedora-setup.sh): thư mục repo cục bộ, hoặc tải từ GitHub
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)"
+BASE_URL="${KALI_SETUP_BASE_URL:-https://raw.githubusercontent.com/duochou042004/kali-setup/${KALI_SETUP_REF:-$SETUP_VERSION}}"
+fetch_resource() {  # fetch_resource dotfiles/zshrc /đường/dẫn/đích
+  local d
+  for d in "${KALI_SETUP_SRC_DIR:-}" "$SCRIPT_DIR"; do
+    [[ -n "$d" && -f "$d/$1" ]] && { cp -- "$d/$1" "$2"; return; }
+  done
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$BASE_URL/$1"
+  else wget -q --tries=3 -O "$2" "$BASE_URL/$1"; fi
+}
+
 # ---------- Nhận diện distro ----------
-# DISTRO_ID: kali | ubuntu | debian. Distro khác: dừng (KALI_SETUP_FORCE=1 để thử theo ID_LIKE)
+# DISTRO_ID: kali | ubuntu | debian | fedora. Distro khác: dừng (KALI_SETUP_FORCE=1 để thử theo ID_LIKE)
 os_field() { ( . /etc/os-release 2>/dev/null && eval "echo \"\${$1:-}\"" ); }
 DISTRO_ID="$(os_field ID)"
 DISTRO_VERSION="$(os_field VERSION_ID)"
 DISTRO_CODENAME="$(os_field VERSION_CODENAME)"
 DISTRO_NAME="$(os_field PRETTY_NAME)"
 case "$DISTRO_ID" in
-  kali|ubuntu|debian) ;;
+  kali|ubuntu|debian|fedora) ;;
   *)
     like=" $(os_field ID_LIKE) "
     if [[ "${KALI_SETUP_FORCE:-0}" == "1" && "$like" == *" ubuntu "* ]]; then
       DISTRO_ID=ubuntu; DISTRO_CODENAME="$(os_field UBUNTU_CODENAME)"
     elif [[ "${KALI_SETUP_FORCE:-0}" == "1" && "$like" == *" debian "* ]]; then
       DISTRO_ID=debian
+    elif [[ "${KALI_SETUP_FORCE:-0}" == "1" && "$like" == *" fedora "* ]]; then
+      DISTRO_ID=fedora
     else
-      echo "Distro '${DISTRO_NAME:-unknown}' chưa hỗ trợ (chỉ Kali, Ubuntu, Debian)."
+      echo "Distro '${DISTRO_NAME:-unknown}' chưa hỗ trợ (chỉ Kali, Ubuntu, Debian, Fedora)."
       exit 1
     fi
     echo "Chạy thử '${DISTRO_NAME}' như $DISTRO_ID (KALI_SETUP_FORCE=1)"
@@ -53,6 +68,19 @@ is_kali() { [[ "$DISTRO_ID" == kali ]]; }
 
 # ---------- Danh sách bước ("Tên bước|tên_hàm", chạy theo thứ tự) ----------
 STEPS=()
+if [[ "$DISTRO_ID" == fedora ]]; then
+  # Fedora khác họ với Kali/Ubuntu/Debian (dnf/rpm thay apt/dpkg): danh sách bước và các hàm bước
+  # riêng nằm trong fedora-setup.sh (cùng repo, cùng phiên bản). Khung chạy (banner, [n/N], log,
+  # tổng kết, reboot) và các bước không phụ thuộc distro (SDKMAN, nvm, Git, kvm, Chrome) dùng chung.
+  FEDORA_MODULE="$(mktemp)"
+  if ! fetch_resource fedora-setup.sh "$FEDORA_MODULE" || ! bash -n "$FEDORA_MODULE"; then
+    echo "Không lấy được fedora-setup.sh hợp lệ (${KALI_SETUP_SRC_DIR:-$BASE_URL})."
+    rm -f "$FEDORA_MODULE"; exit 1
+  fi
+  # shellcheck source=fedora-setup.sh
+  source "$FEDORA_MODULE"
+  rm -f "$FEDORA_MODULE"
+else
 # Ubuntu/Debian: dựng môi trường giống Kali TRƯỚC (xem phần "Chạy" bên dưới)
 is_kali || STEPS+=("Chuẩn bị môi trường giống Kali (gói nền + zsh)|prepare_env")
 # Mọi distro (Kali cài mới cũng thiếu wl-clipboard, shellcheck...)
@@ -69,15 +97,23 @@ STEPS+=(
   "Cài GitLab CLI (glab)|install_glab"
   "Cài Cloudflare WARP|install_warp"
   "Thêm user vào nhóm kvm|setup_kvm"
-  "Cài Podman + podman-compose|install_podman"
+)
+# Debian: podman trong repo cũ (Debian 13: 5.4.x) => cho chọn Podman hoặc Docker (repo docker.com)
+if [[ "$DISTRO_ID" == debian ]]; then
+  STEPS+=("Cài Podman hoặc Docker (chọn)|install_podman")
+else
+  STEPS+=("Cài Podman + podman-compose|install_podman")
+fi
+STEPS+=(
   "Setup fcitx5|setup_fcitx5"
   "Chrome + fcitx5|setup_chrome_fcitx"
 )
 # Debian thuần: GNOME không có sẵn extension/tweak như Kali (Kali, Ubuntu đã có sẵn bộ riêng)
 [[ "$DISTRO_ID" == debian ]] && STEPS+=("GNOME giống Kali (extension + tweak)|setup_gnome")
 STEPS+=("apt update/upgrade/clean|system_upgrade")
+fi
 
-# Banner kiểu prompt Kali: ┌──(kali-setup v1.4.1)
+# Banner kiểu prompt Kali: ┌──(kali-setup v1.5.0)
 hr() { local s; printf -v s '%*s' "$1" ''; printf '%s' "${s// /─}"; }  # hr N: N ký tự ─
 banner() {
   local title="(kali-setup ${SETUP_VERSION})" width=64
@@ -90,20 +126,10 @@ banner() {
 }
 banner
 
-# Nơi lấy tài nguyên đi kèm (dotfiles/): thư mục repo cục bộ, hoặc tải từ GitHub
-SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)"
-BASE_URL="${KALI_SETUP_BASE_URL:-https://raw.githubusercontent.com/duochou042004/kali-setup/${KALI_SETUP_REF:-$SETUP_VERSION}}"
-fetch_resource() {  # fetch_resource dotfiles/zshrc /đường/dẫn/đích
-  local d
-  for d in "${KALI_SETUP_SRC_DIR:-}" "$SCRIPT_DIR"; do
-    [[ -n "$d" && -f "$d/$1" ]] && { cp -- "$d/$1" "$2"; return; }
-  done
-  curl -fsSL --retry 3 -o "$2" "$BASE_URL/$1"
-}
-
 # Hỏi mật khẩu sudo 1 lần, giữ phiên sudo sống tới khi script kết thúc
 if ! sudo -v; then
   [[ "$DISTRO_ID" == debian ]] && echo "Debian: user chưa có quyền sudo? Chạy: su - -c 'usermod -aG sudo $USER' rồi đăng nhập lại."
+  [[ "$DISTRO_ID" == fedora ]] && echo "Fedora: user chưa có quyền sudo? Chạy: su - -c 'usermod -aG wheel $USER' rồi đăng nhập lại."
   exit 1
 fi
 while true; do sudo -n true; sleep 50; kill -0 "$$" || exit; done 2>/dev/null &
@@ -387,11 +413,70 @@ setup_kvm() ( set -e
 sudo usermod -aG kvm $USER
 )
 
+# Debian: hỏi cài Podman (repo Debian, bản khá cũ) hay Docker (repo chính chủ docker.com).
+# Không trả lời trong 60s / không có terminal => Podman như trước. Chọn sẵn: KALI_SETUP_CONTAINER=podman|docker
 install_podman() ( set -e
-sudo apt install -y podman podman-compose
-podman --version
-podman-compose --version
+local engine="${KALI_SETUP_CONTAINER:-}" ans="" ver
+if [[ "$DISTRO_ID" != debian ]]; then
+  [[ -z "$engine" || "$engine" == podman ]] || echo "  (KALI_SETUP_CONTAINER=$engine chỉ áp dụng cho Debian - cài Podman)"
+  engine=podman
+elif [[ -z "$engine" ]]; then
+  ver="$(apt-cache policy podman 2>/dev/null | awk '/Candidate:/ {print $2}')"
+  echo "Podman trong repo Debian ${DISTRO_VERSION}: ${ver:-?} (khá cũ). Có thể cài Docker thay thế:"
+  echo "  1) Podman + podman-compose (repo Debian)  [mặc định]"
+  echo "  2) Docker CLI + Engine + buildx/compose plugin (repo chính chủ download.docker.com)"
+  if [[ -t 0 ]]; then
+    read -r -t 60 -p "Chọn 1 hoặc 2 (60s không chọn => 1): " ans || echo
+  fi
+  case "${ans,,}" in 2|d|docker) engine=docker ;; *) engine=podman ;; esac
+fi
+echo "=> Cài: $engine"
+case "$engine" in
+  podman)
+    sudo apt install -y podman podman-compose
+    podman --version
+    podman-compose --version
+    ;;
+  docker) install_docker ;;
+  *) echo "KALI_SETUP_CONTAINER='$engine' không hợp lệ (podman | docker)" >&2; exit 1 ;;
+esac
 )
+
+# Theo hướng dẫn chính thức: https://docs.docker.com/engine/install/debian/ (gọi trong hàm bước)
+install_docker() {
+  local codename="$DISTRO_CODENAME"
+  # Debian testing/sid hoặc distro chạy thử (KALI_SETUP_FORCE): Docker chưa có repo => dùng trixie
+  if ! curl -fsI "https://download.docker.com/linux/debian/dists/${codename}/Release" >/dev/null 2>&1; then
+    echo "  -> Docker chưa có repo cho '${codename:-?}', dùng 'trixie'"
+    codename=trixie
+  fi
+
+  # Add Docker's official GPG key:
+  sudo apt update
+  sudo apt install -y ca-certificates curl
+  sudo install -m 0755 -d /etc/apt/keyrings
+  sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+  sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+  # Add the repository to Apt sources:
+  sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: ${codename}
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+  sudo apt update
+  sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+  # Post-install chính thức: dùng docker không cần sudo (có hiệu lực sau khi đăng nhập lại/reboot)
+  sudo usermod -aG docker "$USER"
+  docker --version
+  docker compose version
+  docker buildx version
+}
 
 git_config() ( set -e
 # Cấu hình Tên (hiển thị trên các commit)
@@ -511,6 +596,14 @@ apt_install_known \
   gnome-shell-extension-user-theme \
   gnome-shell-extension-prefs gnome-shell-extension-manager gnome-tweaks gnome-themes-extra
 
+# adw-gtk3 không có trên Debian => GTK3 dùng Adwaita-dark (gnome-themes-extra)
+gnome_like_kali "$major" Adwaita-dark
+)
+
+# Phần chung Debian/Fedora (gọi trong hàm bước, sau khi đã cài extension bằng apt/dnf):
+# VPN IP + bật extension như Kali + gsettings override. gnome_like_kali <GNOME major> <gtk-theme>
+gnome_like_kali() {
+local major="$1" gtk_theme="$2"
 # VPN IP (top-panel-vpnip@kali.org): lấy mã nguồn từ GitLab Kali (MIT), ghim tag. Mã dùng API
 # của GNOME 48+ nên chỉ cài từ 48; metadata chỉ ghi bản GNOME của Kali => thêm bản hiện tại.
 local extdir=/usr/share/gnome-shell/extensions
@@ -535,11 +628,13 @@ else
   echo "  (bỏ qua VPN IP: cần GNOME 48+)"
 fi
 
-# Bật đúng các extension như Kali (theo thứ tự của Kali) - chỉ những cái đã có trên máy
+# Bật đúng các extension như Kali (theo thứ tự của Kali) - chỉ những cái đã có trên máy.
+# AppIndicator: Debian đặt UUID ubuntu-appindicators@ubuntu.com, Fedora giữ UUID gốc appindicatorsupport@...
 local uuid exts=()
 for uuid in apps-menu@gnome-shell-extensions.gcampax.github.com dash-to-dock@micxgx.gmail.com \
             ding@rastersoft.com user-theme@gnome-shell-extensions.gcampax.github.com \
-            ubuntu-appindicators@ubuntu.com tiling-assistant@leleat-on-github \
+            ubuntu-appindicators@ubuntu.com appindicatorsupport@rgcjonas.gmail.com \
+            tiling-assistant@leleat-on-github \
             system-monitor@gnome-shell-extensions.gcampax.github.com \
             drive-menu@gnome-shell-extensions.gcampax.github.com \
             places-menu@gnome-shell-extensions.gcampax.github.com top-panel-vpnip@kali.org; do
@@ -548,8 +643,7 @@ done
 local list; list="$(IFS=,; echo "${exts[*]}")"; list="[${list//,/, }]"
 
 # Nội dung lấy từ debian/kali-themes.gsettings-override của Kali, bỏ phần cần theme/app riêng
-# của Kali (Kali-Dark, icon Flat-Remix, wallpaper, favorite-apps). adw-gtk3 không có trên Debian
-# => GTK3 dùng Adwaita-dark (gnome-themes-extra).
+# của Kali (Kali-Dark, icon Flat-Remix, wallpaper, favorite-apps). gtk-theme: Kali dùng adw-gtk3-dark.
 sudo tee "$GNOME_OVERRIDE" >/dev/null <<EOF
 # Tạo bởi kali-setup (bước "GNOME giống Kali"). Gỡ: xóa file này rồi chạy
 #   sudo glib-compile-schemas /usr/share/glib-2.0/schemas
@@ -579,7 +673,7 @@ enable-layout-picker = false
 
 [org.gnome.desktop.interface]
 color-scheme = 'prefer-dark'
-gtk-theme = 'Adwaita-dark'
+gtk-theme = '$gtk_theme'
 gtk-enable-primary-paste = true
 
 [org.gnome.desktop.wm.preferences]
@@ -628,7 +722,7 @@ if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dconf >/dev/null; then
     fi
   fi
 fi
-)
+}
 
 # ---------- Cập nhật hệ thống (chạy cuối) ----------
 
@@ -641,7 +735,7 @@ sudo apt update && sudo apt upgrade -y && sudo apt clean && sudo apt autoremove 
 for s in "${STEPS[@]}"; do
   step "${s%%|*}" "${s##*|}"
 
-  if [[ "${s##*|}" == prepare_env ]]; then
+  if [[ "${s##*|}" == *prepare_env ]]; then
     # Lỗi ở bước chuẩn bị thì các bước sau chắc chắn hỏng (thiếu zsh/curl/git...) => dừng luôn
     if (( ${#FAILED[@]} )); then
       echo -e "${C_R}Chuẩn bị môi trường lỗi - dừng lại. Xem log: $LOG${C_0}"

@@ -2,6 +2,7 @@
 # tests/smoke.sh - Smoke test chạy TOÀN BỘ kali-setup.sh trong container (root), dùng cho CI và local.
 #
 #   podman run --rm -v "$PWD:/src:ro" ubuntu:26.04 bash /src/tests/smoke.sh
+#   podman run --rm -e KALI_SETUP_CONTAINER=docker -v "$PWD:/src:ro" debian:13 bash /src/tests/smoke.sh
 #   (hoặc: tests/run-local.sh)
 #
 # Tạo user thường có sudo, chạy install.sh bản cục bộ trong pty (giống người dùng thật gõ lệnh),
@@ -11,25 +12,35 @@ set -uo pipefail
 SRC="${1:-/src}"
 export DEBIAN_FRONTEND=noninteractive TZ=UTC
 . /etc/os-release
+# Debian: bước container hỏi Podman/Docker => chọn sẵn để test không phải chờ (mặc định podman)
+ENGINE=podman
+[[ "$ID" == debian ]] && ENGINE="${KALI_SETUP_CONTAINER:-podman}"
 
 fail=0
 check() {  # check "mô tả" lệnh...
   if "${@:2}" >/dev/null 2>&1; then echo "  ✓ $1"; else echo "  ✗ $1"; fail=1; fi
 }
 
-echo "::group::Chuẩn bị container ($PRETTY_NAME)"
+echo "::group::Chuẩn bị container ($PRETTY_NAME${ENGINE:+, $ENGINE})"
 ln -fs /usr/share/zoneinfo/UTC /etc/localtime
-pkgs=(sudo tzdata)
-# Kali bản cài đầy đủ luôn có sẵn những gói này (image kali-rolling thì tối giản)
-[[ "$ID" == kali ]] && pkgs+=(zsh zsh-autosuggestions zsh-syntax-highlighting command-not-found
-                               curl wget git gnupg zip unzip im-config ca-certificates)
-apt-get update -qq && apt-get install -y -qq "${pkgs[@]}" >/dev/null || exit 1
+if [[ "$ID" == fedora ]]; then
+  # Fedora Workstation có sẵn sudo, script (util-linux), desktop GNOME; image fedora thì tối giản.
+  # gnome-shell tối giản (không weak deps) để test bước "GNOME giống Kali" như Debian.
+  dnf install -y -q --setopt=install_weak_deps=False sudo util-linux-script tzdata gnome-shell >/dev/null || exit 1
+else
+  pkgs=(sudo tzdata)
+  # Kali bản cài đầy đủ luôn có sẵn những gói này (image kali-rolling thì tối giản)
+  [[ "$ID" == kali ]] && pkgs+=(zsh zsh-autosuggestions zsh-syntax-highlighting command-not-found
+                                 curl wget git gnupg zip unzip im-config ca-certificates)
+  apt-get update -qq && apt-get install -y -qq "${pkgs[@]}" >/dev/null || exit 1
 
-# Máy thật: udev tạo group kvm; journald có sẵn (im-config ghi log qua systemd-cat).
+  # Máy thật: journald có sẵn (im-config ghi log qua systemd-cat).
+  dpkg-divert --local --rename --add /usr/bin/systemd-cat >/dev/null
+  printf '#!/bin/sh\n# stub cho container: bỏ các option của systemd-cat, chạy lệnh\nwhile [ "${1#-}" != "$1" ]; do case "$1" in -p|-t) shift;; esac; shift; done\n"$@" >&2\n' \
+    > /usr/bin/systemd-cat && chmod +x /usr/bin/systemd-cat
+fi
+# Máy thật: udev tạo group kvm
 groupadd -f -r kvm   # system group như udev tạo (group thường làm postinst của udev lỗi)
-dpkg-divert --local --rename --add /usr/bin/systemd-cat >/dev/null
-printf '#!/bin/sh\n# stub cho container: bỏ các option của systemd-cat, chạy lệnh\nwhile [ "${1#-}" != "$1" ]; do case "$1" in -p|-t) shift;; esac; shift; done\n"$@" >&2\n' \
-  > /usr/bin/systemd-cat && chmod +x /usr/bin/systemd-cat
 
 # Bước "Chrome + fcitx5": Kali = máy đã cài Chrome (giả lập shortcut của gói google-chrome-stable)
 # để test nhánh cấu hình; Ubuntu/Debian = máy cài mới chưa có Chrome để test nhánh "bỏ qua".
@@ -41,7 +52,7 @@ if [[ "$ID" == kali ]]; then
     > /usr/share/applications/google-chrome.desktop
 fi
 
-# Bước "GNOME giống Kali" (chỉ Debian): giả lập máy có desktop GNOME (cài gnome-shell tối giản)
+# Bước "GNOME giống Kali" (Debian, Fedora): giả lập máy có desktop GNOME (cài gnome-shell tối giản)
 if [[ "$ID" == debian ]]; then
   apt-get install -y -qq --no-install-recommends gnome-shell >/dev/null || exit 1
 fi
@@ -54,7 +65,7 @@ echo "::endgroup::"
 
 echo "::group::Chạy install.sh (pty)"
 # script(1) tạo pty để install.sh có /dev/tty như khi người dùng chạy trong terminal
-script -qec "sudo -u tester -i ./kali-setup/install.sh" /dev/null </dev/null
+script -qec "sudo -u tester -i env KALI_SETUP_CONTAINER=$ENGINE ./kali-setup/install.sh" /dev/null </dev/null
 rc=$?
 echo "::endgroup::"
 echo "install.sh exit code: $rc (là mã của 'sudo reboot' cuối script - luôn lỗi trong container)"
@@ -62,7 +73,7 @@ echo "install.sh exit code: $rc (là mã của 'sudo reboot' cuối script - lu�
 log="$(sed 's/\x1b\[[0-9;]*m//g' /home/tester/kali-setup.log)"
 mapfile -t failed < <(awk '/^Các bước lỗi:/{f=1; next} f && /^  - /{sub(/^  - /,""); print; next} f && !/^  - /{f=0}' <<<"$log")
 
-echo "Kết quả ($PRETTY_NAME):"
+echo "Kết quả ($PRETTY_NAME, $ENGINE):"
 check "đã chạy tới phần Tổng kết" grep -q '^==> Tổng kết' <<<"$log"
 # Không chấp nhận bước lỗi nào: bước không áp dụng được phải báo "bỏ qua" (⊘), không phải lỗi
 for s in "${failed[@]}"; do echo "  ✗ bước lỗi: $s"; fail=1; done
@@ -78,20 +89,29 @@ else
     grep -q '^  ⊘ Chrome + fcitx5: chưa cài Google Chrome' <<<"$log"
 fi
 
-if [[ "$ID" == debian ]]; then
+if [[ "$ID" == debian || "$ID" == fedora ]]; then
   ext=/usr/share/gnome-shell/extensions
   enabled="$(GSETTINGS_BACKEND=memory gsettings get org.gnome.shell enabled-extensions 2>/dev/null)"
   echo "  enabled-extensions: $enabled"
   check "GNOME: có file gsettings override" test -f /usr/share/glib-2.0/schemas/90_kali-setup.gschema.override
-  for u in apps-menu@gnome-shell-extensions.gcampax.github.com dash-to-dock@micxgx.gmail.com \
-           ding@rastersoft.com user-theme@gnome-shell-extensions.gcampax.github.com \
-           ubuntu-appindicators@ubuntu.com tiling-assistant@leleat-on-github \
-           system-monitor@gnome-shell-extensions.gcampax.github.com \
-           drive-menu@gnome-shell-extensions.gcampax.github.com \
-           places-menu@gnome-shell-extensions.gcampax.github.com top-panel-vpnip@kali.org; do
+  uuids=(apps-menu@gnome-shell-extensions.gcampax.github.com dash-to-dock@micxgx.gmail.com
+         user-theme@gnome-shell-extensions.gcampax.github.com tiling-assistant@leleat-on-github
+         system-monitor@gnome-shell-extensions.gcampax.github.com
+         drive-menu@gnome-shell-extensions.gcampax.github.com
+         places-menu@gnome-shell-extensions.gcampax.github.com top-panel-vpnip@kali.org)
+  # Fedora: không có DING; AppIndicator giữ UUID gốc
+  if [[ "$ID" == debian ]]; then
+    uuids+=(ding@rastersoft.com ubuntu-appindicators@ubuntu.com)
+    major="$(dpkg-query -W -f='${Version}' gnome-shell)"; major="${major%%.*}"
+  else
+    uuids+=(appindicatorsupport@rgcjonas.gmail.com)
+    major="$(rpm -q --qf '%{VERSION}' gnome-shell)"; major="${major%%.*}"
+    check "GNOME: theme GTK3 adw-gtk3-dark như Kali" bash -c \
+      '[[ "$(GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.interface gtk-theme)" == *adw-gtk3-dark* ]]'
+  fi
+  for u in "${uuids[@]}"; do
     check "GNOME: cài + bật $u" bash -c "[[ -d '$ext/$u' && \"\$1\" == *\"'$u'\"* ]]" _ "$enabled"
   done
-  major="$(dpkg-query -W -f='${Version}' gnome-shell)"; major="${major%%.*}"
   check "GNOME: VPN IP khai báo GNOME $major" grep -q "\"$major\"" "$ext/top-panel-vpnip@kali.org/metadata.json"
   check "GNOME: nút minimize/maximize" bash -c \
     '[[ "$(GSETTINGS_BACKEND=memory gsettings get org.gnome.desktop.wm.preferences button-layout)" == *minimize,maximize* ]]'
@@ -103,32 +123,44 @@ check "shell đăng nhập là zsh" bash -c '[[ "$(getent passwd tester | cut -d
 check "file ~/.zshrc kiểu Kali" grep -q PROMPT_ALTERNATIVE /home/tester/.zshrc
 check "nvm được nạp trong ~/.zshrc" grep -q NVM_DIR /home/tester/.zshrc
 check "SDKMAN được nạp trong ~/.zshrc" grep -q sdkman-init /home/tester/.zshrc
-[[ "$ID" != kali ]] && check "/etc/zsh/zprofile nạp /etc/profile" \
-  grep -qxF "emulate sh -c '. /etc/profile'" /etc/zsh/zprofile
+if [[ "$ID" == fedora ]]; then
+  check "/etc/zprofile nạp /etc/profile" grep -q 'source /etc/profile' /etc/zprofile
+  check "fcitx5 là bộ gõ mặc định (imsettings)" test -L /home/tester/.config/imsettings/xinputrc
+elif [[ "$ID" != kali ]]; then
+  check "/etc/zsh/zprofile nạp /etc/profile" grep -qxF "emulate sh -c '. /etc/profile'" /etc/zsh/zprofile
+fi
 check "công cụ CLI: wl-copy xclip python pip pip3 shellcheck pipx" \
   bash -c 'for c in wl-copy xclip python pip pip3 shellcheck pipx; do command -v $c || exit 1; done; python -c "import jsonschema"'
 check "python -m venv dùng được" \
   bash -c 'd=$(mktemp -d) && python -m venv "$d/v" && "$d/v/bin/pip" --version && rm -rf "$d"'
 if [[ "$ID" != kali ]]; then
-  # Ubuntu/Debian cài mới không có Java/.NET => các bước gỡ/dọn được bỏ qua có lý do
-  check "Ubuntu/Debian: bước gỡ Java bỏ qua có lý do" grep -q '^  ⊘ Gỡ Java cũ (apt): .*không có sẵn Java' <<<"$log"
-  check "Ubuntu/Debian: bước gỡ .NET 6 bỏ qua có lý do" grep -q '^  ⊘ Gỡ .NET 6: .*không có sẵn .NET 6' <<<"$log"
+  # Ubuntu/Debian/Fedora cài mới không có Java/.NET => các bước gỡ/dọn được bỏ qua có lý do
+  check "$NAME: bước gỡ Java bỏ qua có lý do" grep -Eq '^  ⊘ Gỡ Java cũ \((apt|dnf)\): .*không có sẵn Java' <<<"$log"
+  check "$NAME: bước gỡ .NET 6 bỏ qua có lý do" grep -q '^  ⊘ Gỡ .NET 6: .*không có sẵn .NET 6' <<<"$log"
+fi
+if [[ "$ENGINE" == docker ]]; then
+  check "Docker: tester trong nhóm docker" bash -c 'id -nG tester | grep -qw docker'
+  check "Docker: repo download.docker.com" grep -q 'download.docker.com/linux/debian' /etc/apt/sources.list.d/docker.sources
+  check "Docker: không cài podman" bash -c '! command -v podman'
 fi
 
 # Chạy trong zsh đăng nhập + tương tác, như mở terminal mới sau khi reboot
-cat > /tmp/tools.zsh <<'EOF'
-for c in java node npm corepack pnpm dotnet gh glab podman; do
+{ echo "ENGINE=$ENGINE"; cat <<'EOF'
+for c in java node npm corepack pnpm dotnet gh glab $ENGINE; do
   command -v $c >/dev/null || { echo "thiếu $c"; exit 1; }
 done
 echo "  java   : $(java -version 2>&1 | head -1)"
 echo "  node   : $(node -v)   pnpm: $(pnpm -v)   dotnet: $(dotnet --version)"
 [[ "$(node -v)" == v26.* ]] || { echo "node không phải 26.x"; exit 1; }
 echo "  gh     : $(gh --version | head -1)"
+echo "  $ENGINE : $($ENGINE --version)"
+[[ $ENGINE != docker ]] || docker compose version || { echo "thiếu docker compose"; exit 1; }
 echo "  prompt : $PROMPT_ALTERNATIVE"
 EOF
+} > /tmp/tools.zsh
 chmod 644 /tmp/tools.zsh
 if sudo -u tester -H zsh -lic 'source /tmp/tools.zsh' </dev/null 2>/dev/null; then
-  echo "  ✓ java/node 26/pnpm/dotnet/gh/glab/podman chạy được từ zsh"
+  echo "  ✓ java/node 26/pnpm/dotnet/gh/glab/$ENGINE chạy được từ zsh"
 else
   echo "  ✗ thiếu công cụ trong zsh"; fail=1
 fi
