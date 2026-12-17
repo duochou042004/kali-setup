@@ -176,7 +176,8 @@ Trên Debian/Fedora có desktop GNOME, bước **"GNOME giống Kali (extension 
 2. **VPN IP** (hiện IP VPN trên thanh trên cùng) chỉ có trong repo Kali: tải mã nguồn từ
    [gnome-shell-extension-vpnip](https://gitlab.com/kalilinux/packages/gnome-shell-extension-vpnip) (MIT, ghim tag
    `VPNIP_REF` trong script) vào `/usr/share/gnome-shell/extensions/`. Cần GNOME 48+ (Debian 13, Fedora 42+).
-3. Ghi mặc định hệ thống `/usr/share/glib-2.0/schemas/90_kali-setup.gschema.override`: bật các extension trên,
+3. Ghi mặc định hệ thống `/usr/share/glib-2.0/schemas/zz_kali-setup.gschema.override` (tên `zz_` để xếp sau mọi
+   file override khác, kể cả file không đánh số của Fedora Workstation — glib áp dụng file xếp sau cùng): bật các extension trên,
    cấu hình Dash to Dock / DING / Tiling Assistant / System Monitor như Kali, nút minimize/maximize, dark mode
    (`prefer-dark` + `Adwaita-dark`, Fedora `adw-gtk3-dark`), phím tắt Super+Tab / Super+D, GNOME Terminal màu Kali.
    Đây là giá trị **mặc định** — cài đặt bạn đã tự đổi được giữ nguyên (riêng danh sách extension: chỉ gộp thêm).
@@ -185,7 +186,7 @@ Trên Debian/Fedora có desktop GNOME, bước **"GNOME giống Kali (extension 
 Có hiệu lực sau khi đăng nhập lại (script tự reboot ở cuối). Gỡ phần tweak:
 
 ```bash
-sudo rm /usr/share/glib-2.0/schemas/90_kali-setup.gschema.override && sudo glib-compile-schemas /usr/share/glib-2.0/schemas
+sudo rm /usr/share/glib-2.0/schemas/zz_kali-setup.gschema.override && sudo glib-compile-schemas /usr/share/glib-2.0/schemas
 ```
 
 ## Biến môi trường

@@ -27,6 +27,15 @@ if [[ "$ID" == fedora ]]; then
   # Fedora Workstation có sẵn sudo, script (util-linux), desktop GNOME; image fedora thì tối giản.
   # gnome-shell tối giản (không weak deps) để test bước "GNOME giống Kali" như Debian.
   dnf install -y -q --setopt=install_weak_deps=False sudo util-linux-script tzdata gnome-shell >/dev/null || exit 1
+  # Fedora Workstation (gói fedora-release-identity-workstation) có override KHÔNG đánh số chỉ bật
+  # background-logo; image fedora không có => giả lập, để test override của script thắng được nó.
+  # Kèm file override tên cũ của bản <= v1.5.0 (90_...) để test chạy lại script thì file cũ bị xóa.
+  schemas=/usr/share/glib-2.0/schemas
+  printf '%s\n' '[org.gnome.shell]' "enabled-extensions=['background-logo@fedorahosted.org']" \
+    > "$schemas/org.gnome.shell.gschema.override"
+  printf '%s\n' '[org.gnome.shell]' "enabled-extensions=['apps-menu@gnome-shell-extensions.gcampax.github.com']" \
+    > "$schemas/90_kali-setup.gschema.override"
+  glib-compile-schemas "$schemas" 2>/dev/null || exit 1
 else
   pkgs=(sudo tzdata)
   # Kali bản cài đầy đủ luôn có sẵn những gói này (image kali-rolling thì tối giản)
@@ -93,7 +102,10 @@ if [[ "$ID" == debian || "$ID" == fedora ]]; then
   ext=/usr/share/gnome-shell/extensions
   enabled="$(GSETTINGS_BACKEND=memory gsettings get org.gnome.shell enabled-extensions 2>/dev/null)"
   echo "  enabled-extensions: $enabled"
-  check "GNOME: có file gsettings override" test -f /usr/share/glib-2.0/schemas/90_kali-setup.gschema.override
+  check "GNOME: có file gsettings override" test -f /usr/share/glib-2.0/schemas/zz_kali-setup.gschema.override
+  check "GNOME: đã xóa override tên cũ (90_)" test ! -e /usr/share/glib-2.0/schemas/90_kali-setup.gschema.override
+  check "GNOME: không có cảnh báo mặc định thiếu extension" bash -c '! grep -q "$1" "$2"' _ \
+    "mặc định hệ thống vẫn chưa bật" /home/tester/kali-setup.log
   uuids=(apps-menu@gnome-shell-extensions.gcampax.github.com dash-to-dock@micxgx.gmail.com
          user-theme@gnome-shell-extensions.gcampax.github.com tiling-assistant@leleat-on-github
          system-monitor@gnome-shell-extensions.gcampax.github.com

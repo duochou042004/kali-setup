@@ -3,6 +3,16 @@
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/).
 Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 
+## [v1.5.1] - 2026-12-17
+
+### Sửa
+- **Fedora Workstation**: reboot xong mọi extension GNOME đều tắt (phải tự bật lại trong app Extensions). Nguyên nhân: gói `fedora-release-identity-workstation` có file override **không đánh số** `org.gnome.shell.gschema.override` (chỉ bật `background-logo@fedorahosted.org`); `glib-compile-schemas` áp dụng file override theo thứ tự tên, chữ cái xếp sau chữ số, nên file đó đè `enabled-extensions` trong `90_kali-setup.gschema.override`. Các tweak khác (dark mode, dock, phím tắt...) không bị ảnh hưởng. Debian không có file như vậy nên không bị.
+  - Đổi tên override thành **`zz_kali-setup.gschema.override`** (xếp sau mọi file override); chạy lại script thì file `90_` cũ tự bị xóa.
+  - Sau khi ghi override, kiểm tra mặc định thật sự có đủ extension, thiếu thì **cảnh báo** thay vì báo ✓.
+  - Trong phiên đồ họa: gộp extension còn thiếu vào cài đặt riêng của user dựa trên giá trị **đang có hiệu lực** (trước chỉ khi user đã có giá trị riêng) — lưới an toàn nếu override khác vẫn thắng.
+- Smoke test Fedora giả lập file override của Fedora Workstation (image `fedora` không có, nên CI không bắt được lỗi này) và file `90_` cũ.
+- `tests/run-local.sh` chạy được trên máy host có SELinux (Fedora): tắt nhãn SELinux cho container test (`--security-opt label=disable`), trước đây báo `Permission denied` khi đọc repo.
+
 ## [v1.5.0] - 2026-12-15
 
 ### Thêm

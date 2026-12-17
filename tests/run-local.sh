@@ -17,7 +17,10 @@ for img in "${images[@]}"; do
   name="${img//[\/:+]/_}"
   ref="${img%+docker}"; [[ "$ref" == */* ]] || ref="library/$ref"   # tên đầy đủ, tránh podman hỏi registry
   env_args=(); [[ "$img" == *+docker ]] && env_args=(-e KALI_SETUP_CONTAINER=docker)
-  "$engine" run --rm "${env_args[@]}" -v "$PWD:/src:ro" "docker.io/$ref" bash /src/tests/smoke.sh \
+  # label=disable: máy host có SELinux (Fedora) chặn container đọc thư mục mount từ $HOME
+  # ("Permission denied"); tắt nhãn cho container test thay vì :z (đổi nhãn vĩnh viễn file của repo)
+  "$engine" run --rm --security-opt label=disable "${env_args[@]}" -v "$PWD:/src:ro" \
+    "docker.io/$ref" bash /src/tests/smoke.sh \
     > "$logdir/$name.log" 2>&1 &
   echo "  chạy $img (pid $!)"
 done

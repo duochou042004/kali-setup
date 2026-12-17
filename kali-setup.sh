@@ -577,7 +577,13 @@ sed -i \
 # gsettings override. Debian có gói cho hầu hết extension đó => cài rồi ghi override tương tự
 # (giá trị MẶC ĐỊNH hệ thống: không đè cài đặt user đã tự đổi). VPN IP chỉ có trong repo Kali.
 VPNIP_REF="kali/2026.4.0"  # tag của gitlab.com/kalilinux/packages/gnome-shell-extension-vpnip
-GNOME_OVERRIDE=/usr/share/glib-2.0/schemas/90_kali-setup.gschema.override
+# Tên bắt đầu "zz_" để xếp SAU mọi file override khác: glib-compile-schemas đọc file override theo
+# thứ tự tên (strcmp), file sau thắng. Fedora Workstation có file KHÔNG đánh số
+# org.gnome.shell.gschema.override (gói fedora-release-identity-workstation, chỉ bật
+# background-logo@fedorahosted.org) - chữ cái xếp sau chữ số nên nó đè "90_..." của bản <= v1.5.0
+# => reboot xong mọi extension đều tắt.
+GNOME_OVERRIDE=/usr/share/glib-2.0/schemas/zz_kali-setup.gschema.override
+GNOME_OVERRIDE_OLD=/usr/share/glib-2.0/schemas/90_kali-setup.gschema.override  # tên cũ (<= v1.5.0)
 
 setup_gnome() ( set -eE
 trap 'echo "  -> lệnh lỗi: $BASH_COMMAND (mã $?)" >&2' ERR
@@ -644,6 +650,7 @@ local list; list="$(IFS=,; echo "${exts[*]}")"; list="[${list//,/, }]"
 
 # Nội dung lấy từ debian/kali-themes.gsettings-override của Kali, bỏ phần cần theme/app riêng
 # của Kali (Kali-Dark, icon Flat-Remix, wallpaper, favorite-apps). gtk-theme: Kali dùng adw-gtk3-dark.
+sudo rm -f "$GNOME_OVERRIDE_OLD"
 sudo tee "$GNOME_OVERRIDE" >/dev/null <<EOF
 # Tạo bởi kali-setup (bước "GNOME giống Kali"). Gỡ: xóa file này rồi chạy
 #   sudo glib-compile-schemas /usr/share/glib-2.0/schemas
@@ -705,11 +712,25 @@ EOF
 sudo glib-compile-schemas /usr/share/glib-2.0/schemas
 echo "enabled-extensions = $list"
 
-# User đã từng tự bật/tắt extension thì giá trị riêng của user đè mặc định ở trên
-# => gộp thêm extension còn thiếu (chỉ khi đang trong phiên đồ họa có dbus)
+# Kiểm tra mặc định hệ thống thật sự (bỏ qua cài đặt riêng của user) có đủ extension không: một
+# file override khác của distro/gói có thể vẫn thắng => báo rõ thay vì "✓" mà reboot xong không có gì
+local def missing=()
+def="$(XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory gsettings get org.gnome.shell enabled-extensions 2>/dev/null || true)"
+if command -v gsettings >/dev/null; then
+  for uuid in "${exts[@]}"; do [[ "$def" == *"$uuid"* ]] || missing+=("$uuid"); done
+fi
+if (( ${#missing[@]} )); then
+  echo "  -> cảnh báo: mặc định hệ thống vẫn chưa bật ${missing[*]} - file override khác thắng?" >&2
+  echo "     mặc định hiện tại: ${def:-?}" >&2
+fi
+
+# Giá trị đang có hiệu lực cho user (giá trị riêng nếu user đã từng tự bật/tắt extension, không thì
+# mặc định ở trên) còn thiếu extension => gộp thêm vào cài đặt riêng của user. Cũng là lưới an toàn
+# khi mặc định bị override khác đè (chỉ khi đang trong phiên đồ họa có dbus)
 if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && command -v dconf >/dev/null; then
   local cur new
-  cur="$(dconf read /org/gnome/shell/enabled-extensions 2>/dev/null || true)"
+  cur="$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null \
+         || dconf read /org/gnome/shell/enabled-extensions 2>/dev/null || true)"
   if [[ -n "$cur" ]]; then
     new="$cur"
     for uuid in "${exts[@]}"; do
