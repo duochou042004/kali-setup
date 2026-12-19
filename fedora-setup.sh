@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash disable=SC2034,SC2154
 # fedora-setup.sh - Các bước setup cho Fedora (dnf/rpm), cho KẾT QUẢ giống Debian/Kali:
-# zsh + .zshrc của Kali, công cụ CLI, Java/SDKMAN, .NET 10, Node 26 + pnpm, gh, glab, WARP,
+# zsh + .zshrc của Kali, công cụ CLI, Java/SDKMAN, .NET 10, Node 26 + pnpm, gh, glab + scanner, WARP,
 # Podman, fcitx5, GNOME extension + tweak như Kali.
 #
 # File này KHÔNG chạy riêng: kali-setup.sh nhận diện ra Fedora thì nạp (source) file này để lấy
@@ -26,7 +26,9 @@ STEPS=(
   "Cài Node.js 26 LTS + pnpm qua nvm|install_node"
   "Cấu hình Git|git_config"
   "Cài GitHub CLI (gh)|fedora_install_gh"
-  "Cài GitLab CLI (glab)|fedora_install_glab"
+  "Cài glab, gitleaks, osv-scanner, rclone (dnf + GitHub)|fedora_install_scanners"
+  "Cài Semgrep qua pipx|install_semgrep"
+  "Cài Trivy|fedora_install_trivy"
   "Cài Cloudflare WARP|fedora_install_warp"
   "Thêm user vào nhóm kvm|setup_kvm"
   "Cài Podman + podman-compose|fedora_install_podman"
@@ -67,6 +69,22 @@ else
 fi
 if [[ ! -e ~/.zprofile ]]; then
   fetch_resource dotfiles/zprofile ~/.zprofile
+fi
+
+# ~/.zprofile của Kali nạp ~/.profile; trên Debian/Kali file đó (từ /etc/skel) thêm ~/bin, ~/.local/bin
+# vào PATH (nơi pipx cài semgrep...). Fedora không có ~/.profile (bash dùng ~/.bash_profile, không đọc
+# file này) => thêm đoạn giống /etc/skel/.profile của Debian để zsh có ~/.local/bin như Kali
+if ! grep -qs '\.local/bin' ~/.profile; then
+  cat >> ~/.profile <<'EOF'
+
+# set PATH so it includes user's private bin if it exists (như /etc/skel/.profile của Debian/Kali)
+if [ -d "$HOME/bin" ] ; then
+    PATH="$HOME/bin:$PATH"
+fi
+if [ -d "$HOME/.local/bin" ] ; then
+    PATH="$HOME/.local/bin:$PATH"
+fi
+EOF
 fi
 
 # Kali/Debian phải sửa /etc/zsh/zprofile để zsh đăng nhập nạp /etc/profile (+ /etc/profile.d/*).
@@ -152,10 +170,50 @@ sudo dnf install -y gh --repo gh-cli
 gh --version | head -1
 )
 
-# Fedora có sẵn glab trong repo chính thức (Debian/Kali phải thêm repo WakeMeOps)
-fedora_install_glab() ( set -e
-sudo dnf install -y glab
+# Repo duo-apt chỉ có gói .deb. Fedora có sẵn bản mới của glab, gitleaks, rclone, pipx trong repo
+# chính thức (pipx đã cài ở bước công cụ CLI). osv-scanner không có trong repo Fedora => lấy binary
+# chính thức từ GitHub Releases (google/osv-scanner), kiểm tra SHA256 rồi đặt vào /usr/local/bin.
+fedora_install_scanners() ( set -eo pipefail
+sudo dnf install -y glab gitleaks rclone
+
+local arch tag base tmp
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;; aarch64) arch=arm64 ;;
+  *) echo "osv-scanner không có bản cho $(uname -m)" >&2; exit 1 ;;
+esac
+tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/google/osv-scanner/releases/latest)"
+tag="${tag##*/}"
+[[ "$tag" == v* ]] || { echo "Không lấy được bản osv-scanner mới nhất" >&2; exit 1; }
+if [[ "$(osv-scanner --version 2>/dev/null | awk 'NR==1 {print "v"$NF}')" == "$tag" ]]; then
+  echo "osv-scanner $tag đã là bản mới nhất"
+else
+  base="https://github.com/google/osv-scanner/releases/download/$tag"
+  tmp="$(mktemp -d)"
+  curl -fsSL --retry 3 -o "$tmp/osv-scanner_linux_$arch" "$base/osv-scanner_linux_$arch"
+  curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$base/osv-scanner_SHA256SUMS"
+  ( cd "$tmp" && grep " osv-scanner_linux_$arch\$" SHA256SUMS | sha256sum -c - )
+  sudo install -m 0755 "$tmp/osv-scanner_linux_$arch" /usr/local/bin/osv-scanner
+  rm -rf "$tmp"
+fi
+
 glab --version
+gitleaks version
+osv-scanner --version | head -1
+rclone version | head -1
+)
+
+# Theo hướng dẫn chính thức: https://trivy.dev/latest/getting-started/installation/ (RHEL/CentOS)
+fedora_install_trivy() ( set -e
+sudo tee /etc/yum.repos.d/trivy.repo >/dev/null <<'EOF'
+[trivy]
+name=Trivy repository
+baseurl=https://aquasecurity.github.io/trivy-repo/rpm/releases/$basearch/
+gpgcheck=1
+enabled=1
+gpgkey=https://aquasecurity.github.io/trivy-repo/rpm/public.key
+EOF
+sudo dnf install -y trivy
+trivy --version
 )
 
 # Theo hướng dẫn của Cloudflare cho RHEL/CentOS/Fedora: https://pkg.cloudflareclient.com/

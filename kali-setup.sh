@@ -84,7 +84,7 @@ else
 # Ubuntu/Debian: dựng môi trường giống Kali TRƯỚC (xem phần "Chạy" bên dưới)
 is_kali || STEPS+=("Chuẩn bị môi trường giống Kali (gói nền + zsh)|prepare_env")
 # Mọi distro (Kali cài mới cũng thiếu wl-clipboard, shellcheck...)
-STEPS+=("Cài công cụ CLI (clipboard, Python, shellcheck, pipx)|install_cli_tools")
+STEPS+=("Cài công cụ CLI (clipboard, Python, shellcheck)|install_cli_tools")
 STEPS+=(
   "Gỡ Java cũ (apt)|remove_java"
   "Gỡ .NET 6|remove_dotnet6"
@@ -94,7 +94,9 @@ STEPS+=(
   "Cài Node.js 26 LTS + pnpm qua nvm|install_node"
   "Cấu hình Git|git_config"
   "Cài GitHub CLI (gh)|install_gh"
-  "Cài GitLab CLI (glab)|install_glab"
+  "Cài glab, gitleaks, osv-scanner, rclone, pipx (repo duo-apt)|install_duo_tools"
+  "Cài Semgrep qua pipx|install_semgrep"
+  "Cài Trivy|install_trivy"
   "Cài Cloudflare WARP|install_warp"
   "Thêm user vào nhóm kvm|setup_kvm"
 )
@@ -228,8 +230,9 @@ getent passwd "$USER" | cut -d: -f7
 zsh --version
 )
 
-# Mọi distro: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck, pipx)
-CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx)
+# Mọi distro: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck).
+# pipx KHÔNG lấy ở đây: bản của distro cũ (Debian 13: 1.7.x) => lấy từ duo-apt (install_duo_tools)
+CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck)
 install_cli_tools() ( set -e
 local p missing=()
 for p in "${CLI_TOOLS[@]}"; do
@@ -248,7 +251,6 @@ fi
 python --version
 pip --version
 shellcheck --version | sed -n 2p
-pipx --version
 )
 
 # ---------- Setup developer chuẩn ----------
@@ -498,11 +500,118 @@ install_gh() ( set -e
 	&& sudo apt install gh -y
 )
 
-install_glab() ( set -e
-# Add WakeMeOps repository
-curl -sSL "https://raw.githubusercontent.com/upciti/wakemeops/main/assets/install_repository" | sudo bash
-# Install glab
-sudo apt install -y glab
+# Repo apt riêng duo-apt (thay WakeMeOps): glab + gitleaks, osv-scanner, rclone, pipx bản mới.
+# Gói "Architecture: all" (pipx) và Go tĩnh => dùng chung cho Kali/Debian/Ubuntu (suite "stable").
+DUO_APT_URL=https://pub-5a5f631b04af4b0686866d0ba0481674.r2.dev
+DUO_APT_FPR=51EEBF678BE022FD727AD9DC5A4A644D537FC837
+DUO_APT_KEY=/etc/apt/keyrings/duo-apt.asc
+DUO_APT_SOURCES=/etc/apt/sources.list.d/duo-apt.sources
+DUO_APT_PKGS=(glab gitleaks osv-scanner rclone pipx)
+
+# Thêm repo duo-apt (gọi trong hàm bước). Khóa phải chứa ĐÚNG MỘT khóa primary và đúng fingerprint
+# đã công bố: apt tin MỌI khóa trong file Signed-By, nên file có khóa lạ nối thêm cũng bị từ chối.
+# Kiểm tra trên file tạm trước khi đặt vào /etc/apt/keyrings; MISMATCH => xóa khóa + sources, dừng.
+setup_duo_apt() {
+  sudo apt-get update
+  sudo apt-get install -y ca-certificates curl gnupg
+  sudo install -d -m 0755 /etc/apt/keyrings
+
+  local tmp pubs
+  tmp="$(mktemp)"
+  curl -fsSL "$DUO_APT_URL/duo-apt.asc" -o "$tmp"
+  pubs=$(gpg --show-keys --with-colons "$tmp" 2>/dev/null \
+    | awk -F: '$1=="pub"{n++} $1=="fpr"&&!f{f=$10} END{print n" "f}')
+  if [[ "$pubs" != "1 $DUO_APT_FPR" ]]; then
+    rm -f "$tmp"
+    sudo rm -f "$DUO_APT_KEY" "$DUO_APT_SOURCES"
+    echo "MISMATCH: '$pubs' (cần '1 $DUO_APT_FPR') - đã xóa khóa + repo duo-apt, dừng" >&2
+    return 1
+  fi
+  echo "Khóa duo-apt: OK ($DUO_APT_FPR)"
+  sudo install -m 0644 "$tmp" "$DUO_APT_KEY"
+  rm -f "$tmp"
+
+  sudo tee "$DUO_APT_SOURCES" >/dev/null <<EOF
+Types: deb
+URIs: $DUO_APT_URL
+Suites: stable
+Components: main
+Architectures: amd64 arm64
+Signed-By: $DUO_APT_KEY
+EOF
+
+  # Ưu tiên duo-apt cho 5 gói này (distro có thể có bản cũ cùng tên: pipx, rclone, gitleaks...).
+  # 990 > 500 (mặc định) => luôn chọn bản duo-apt; < 1000 nên không bao giờ hạ cấp gói đã cài.
+  sudo tee /etc/apt/preferences.d/duo-apt >/dev/null <<EOF
+Package: ${DUO_APT_PKGS[*]}
+Pin: release o=duo-apt
+Pin-Priority: 990
+EOF
+
+  # Bỏ repo WakeMeOps của bản cũ (trước v1.6.0 glab lấy từ đó) - duo-apt thay thế
+  local f wmo=()
+  for f in /etc/apt/sources.list.d/wakemeops.sources /etc/apt/sources.list.d/wakemeops.list \
+           /etc/apt/keyrings/wakemeops-keyring.asc /etc/apt/trusted.gpg.d/wakemeops-keyring.gpg; do
+    [[ -e "$f" ]] && wmo+=("$f")
+  done
+  if (( ${#wmo[@]} )); then
+    echo "Gỡ repo WakeMeOps cũ: ${wmo[*]}"
+    sudo rm -f "${wmo[@]}"
+  fi
+
+  sudo apt-get update
+}
+
+install_duo_tools() ( set -e
+setup_duo_apt
+sudo apt-get install -y "${DUO_APT_PKGS[@]}"
+# Kiểm tra từng gói thật sự lấy từ duo-apt (không phải bản cùng tên của distro)
+local p ver
+for p in "${DUO_APT_PKGS[@]}"; do
+  ver="$(dpkg-query -W -f='${Version}' "$p")"
+  if apt-cache policy "$p" | grep -A1 -F "*** $ver " | grep -qF "$DUO_APT_URL"; then
+    echo "  $p $ver (duo-apt)"
+  else
+    echo "  $p $ver KHÔNG phải bản của duo-apt" >&2; exit 1
+  fi
+done
+glab --version
+gitleaks version
+osv-scanner --version | head -1
+rclone version | head -1
+pipx --version
+)
+
+# Semgrep qua pipx (pipx của duo-apt / Fedora), cài vào ~/.local/bin của user (không sudo).
+# Chạy lại script => nâng cấp semgrep thay vì báo "already installed".
+install_semgrep() ( set -e
+command -v pipx >/dev/null || { echo "Chưa có pipx (bước cài pipx lỗi?)" >&2; exit 1; }
+echo "pipx: $(command -v pipx) $(pipx --version)"
+if pipx list --short 2>/dev/null | grep -q '^semgrep '; then
+  pipx upgrade semgrep
+else
+  pipx install semgrep
+fi
+"$HOME/.local/bin/semgrep" --version
+)
+
+# Theo hướng dẫn chính thức: https://trivy.dev/latest/getting-started/installation/ (Debian/Ubuntu)
+install_trivy() ( set -eo pipefail
+sudo apt-get install -y wget gnupg
+wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
+# Kali có gói trivy riêng (vd 0.76.2-0kali1): cùng số upstream thì apt coi bản Kali mới hơn bản
+# Aqua (0.76.2) => ghim trivy vào repo Aqua như duo-apt
+sudo tee /etc/apt/preferences.d/trivy >/dev/null <<'EOF'
+Package: trivy
+Pin: origin aquasecurity.github.io
+Pin-Priority: 990
+EOF
+sudo apt-get update
+sudo apt-get install -y trivy
+apt-cache policy trivy | grep -A1 '^ \*\*\* ' | grep 'aquasecurity.github.io' >/dev/null \
+  || { echo "trivy đã cài KHÔNG phải bản của repo Aqua" >&2; exit 1; }
+trivy --version
 )
 
 install_warp() ( set -e

@@ -61,6 +61,14 @@ if [[ "$ID" == kali ]]; then
     > /usr/share/applications/google-chrome.desktop
 fi
 
+# Máy đã chạy bản cũ (<= v1.5.x): glab lấy từ repo WakeMeOps => giả lập file của nó trên Kali
+# để test bước duo-apt gỡ repo cũ (nội dung chỉ là comment, apt bỏ qua)
+if [[ "$ID" == kali ]]; then
+  mkdir -p /etc/apt/keyrings
+  echo '# wakemeops (giả lập bản cũ)' > /etc/apt/sources.list.d/wakemeops.list
+  : > /etc/apt/keyrings/wakemeops-keyring.asc
+fi
+
 # Bước "GNOME giống Kali" (Debian, Fedora): giả lập máy có desktop GNOME (cài gnome-shell tối giản)
 if [[ "$ID" == debian ]]; then
   apt-get install -y -qq --no-install-recommends gnome-shell >/dev/null || exit 1
@@ -150,6 +158,21 @@ if [[ "$ID" != kali ]]; then
   check "$NAME: bước gỡ Java bỏ qua có lý do" grep -Eq '^  ⊘ Gỡ Java cũ \((apt|dnf)\): .*không có sẵn Java' <<<"$log"
   check "$NAME: bước gỡ .NET 6 bỏ qua có lý do" grep -q '^  ⊘ Gỡ .NET 6: .*không có sẵn .NET 6' <<<"$log"
 fi
+if [[ "$ID" != fedora ]]; then
+  duo=https://pub-5a5f631b04af4b0686866d0ba0481674.r2.dev
+  check "duo-apt: khóa đúng 1 primary + fingerprint đã công bố" bash -c \
+    '[[ "$(gpg --show-keys --with-colons /etc/apt/keyrings/duo-apt.asc | awk -F: '"'"'$1=="pub"{n++} $1=="fpr"&&!f{f=$10} END{print n" "f}'"'"')" == "1 51EEBF678BE022FD727AD9DC5A4A644D537FC837" ]]'
+  check "duo-apt: repo + pin" bash -c 'grep -q "^URIs: '"$duo"'" /etc/apt/sources.list.d/duo-apt.sources && grep -q "o=duo-apt" /etc/apt/preferences.d/duo-apt'
+  for p in glab gitleaks osv-scanner rclone pipx; do
+    check "duo-apt: $p cài từ duo-apt" bash -c \
+      'v=$(dpkg-query -W -f="\${Version}" "$1") && apt-cache policy "$1" | grep -A1 -F "*** $v " | grep -qF "$2"' _ "$p" "$duo"
+  done
+  check "đã gỡ repo WakeMeOps" bash -c '! ls /etc/apt/sources.list.d/wakemeops* /etc/apt/keyrings/wakemeops* 2>/dev/null | grep -q .'
+  check "trivy: repo aquasecurity" grep -q 'aquasecurity.github.io/trivy-repo/deb generic main' /etc/apt/sources.list.d/trivy.list
+  check "trivy: cài từ repo Aqua (không phải gói của distro)" bash -c \
+    'v=$(dpkg-query -W -f="\${Version}" trivy) && apt-cache policy trivy | grep -A1 -F "*** $v " | grep -qF aquasecurity.github.io'
+fi
+check "semgrep cài qua pipx của user" sudo -u tester -H bash -c 'pipx list --short | grep -q "^semgrep "'
 if [[ "$ENGINE" == docker ]]; then
   check "Docker: tester trong nhóm docker" bash -c 'id -nG tester | grep -qw docker'
   check "Docker: repo download.docker.com" grep -q 'download.docker.com/linux/debian' /etc/apt/sources.list.d/docker.sources
@@ -158,13 +181,16 @@ fi
 
 # Chạy trong zsh đăng nhập + tương tác, như mở terminal mới sau khi reboot
 { echo "ENGINE=$ENGINE"; cat <<'EOF'
-for c in java node npm corepack pnpm dotnet gh glab $ENGINE; do
+for c in java node npm corepack pnpm dotnet gh glab gitleaks osv-scanner rclone pipx semgrep trivy $ENGINE; do
   command -v $c >/dev/null || { echo "thiếu $c"; exit 1; }
 done
 echo "  java   : $(java -version 2>&1 | head -1)"
 echo "  node   : $(node -v)   pnpm: $(pnpm -v)   dotnet: $(dotnet --version)"
 [[ "$(node -v)" == v26.* ]] || { echo "node không phải 26.x"; exit 1; }
 echo "  gh     : $(gh --version | head -1)"
+echo "  glab   : $(glab --version | head -1)   pipx: $(pipx --version)"
+echo "  scan   : gitleaks $(gitleaks version)   osv-scanner $(osv-scanner --version | head -1 | awk '{print $NF}')"
+echo "  scan   : semgrep $(semgrep --version)   $(trivy --version | head -1)   $(rclone version | head -1)"
 echo "  $ENGINE : $($ENGINE --version)"
 [[ $ENGINE != docker ]] || docker compose version || { echo "thiếu docker compose"; exit 1; }
 echo "  prompt : $PROMPT_ALTERNATIVE"
@@ -172,7 +198,7 @@ EOF
 } > /tmp/tools.zsh
 chmod 644 /tmp/tools.zsh
 if sudo -u tester -H zsh -lic 'source /tmp/tools.zsh' </dev/null 2>/dev/null; then
-  echo "  ✓ java/node 26/pnpm/dotnet/gh/glab/$ENGINE chạy được từ zsh"
+  echo "  ✓ java/node 26/pnpm/dotnet/gh/glab/scanner/$ENGINE chạy được từ zsh"
 else
   echo "  ✗ thiếu công cụ trong zsh"; fail=1
 fi

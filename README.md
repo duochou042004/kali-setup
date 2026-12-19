@@ -3,7 +3,7 @@
 [![CI](https://github.com/duochou042004/kali-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/duochou042004/kali-setup/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/duochou042004/kali-setup)](https://github.com/duochou042004/kali-setup/releases/latest)
 
-Setup developer chuẩn sau khi cài mới Kali Linux (Java/SDKMAN, .NET 10, Node 26 LTS/nvm + pnpm, gh, glab, WARP, Podman/Docker, fcitx5...).
+Setup developer chuẩn sau khi cài mới Kali Linux (Java/SDKMAN, .NET 10, Node 26 LTS/nvm + pnpm, gh, glab, security scanner (gitleaks, osv-scanner, Semgrep, Trivy), WARP, Podman/Docker, fcitx5...).
 
 Hỗ trợ **Kali** (chuẩn gốc), **Ubuntu**, **Debian** và **Fedora** — script tự nhận diện distro qua `/etc/os-release`.
 Fedora (họ RPM/dnf) dùng các bước riêng trong [fedora-setup.sh](fedora-setup.sh) nhưng cho **kết quả giống Debian**
@@ -47,23 +47,23 @@ Mỗi GitHub Release có sẵn lệnh cài kèm checksum (`KALI_SETUP_SHA256`) v
 ┌──(kali-setup v1.5.0)──────────────────────────────────────────
 │ Distro  : Ubuntu 24.04.3 LTS (ubuntu 24.04 noble)
 │ User    : duong@laptop
-│ Số bước : 17 (gồm bước chuẩn bị môi trường giống Kali)
+│ Số bước : 19 (gồm bước chuẩn bị môi trường giống Kali)
 │ Log     : /home/duong/kali-setup.log
 └───────────────────────────────────────────────────────────────
 
-==> [1/17] Chuẩn bị môi trường giống Kali (gói nền + zsh)
+==> [1/19] Chuẩn bị môi trường giống Kali (gói nền + zsh)
 ...
 ✓ Chuẩn bị môi trường giống Kali (gói nền + zsh) (1m01s)
 
 ==> Tổng kết (log: /home/duong/kali-setup.log)
 Thời gian từng bước:
   ✓  1m01s  Chuẩn bị môi trường giống Kali (gói nền + zsh)
-  ✓  0m25s  Cài công cụ CLI (clipboard, Python, shellcheck, pipx)
+  ✓  0m25s  Cài công cụ CLI (clipboard, Python, shellcheck)
   ⊘  0m00s  Gỡ Java cũ (apt) (bỏ qua)
   ...
   ⊘  0m00s  Chrome + fcitx5 (bỏ qua)
   ✓  0m09s  apt update/upgrade/clean
-  Tổng: 4m36s  ·  13/17 bước OK, 4 bỏ qua
+  Tổng: 4m36s  ·  15/19 bước OK, 4 bỏ qua
 Các bước bỏ qua (không phải lỗi):
   ⊘ Gỡ Java cũ (apt): Ubuntu cài mới không có sẵn Java (apt) như Kali - không có gì để gỡ
   ...
@@ -88,7 +88,9 @@ Xong sẽ có tiếng bíp + thông báo desktop (`notify-send`, nếu có). T�
 |---|---|---|---|---|
 | Chuẩn bị môi trường | — (đã có sẵn) | cài gói nền + zsh kiểu Kali | cài gói nền + zsh kiểu Kali | cài gói nền + zsh kiểu Kali (dnf) |
 | .NET 10 | repo Microsoft `debian/13` | repo Microsoft `debian/<VERSION_ID>` | gói Ubuntu / `ppa:dotnet/backports` | gói Fedora `dotnet-sdk-10.0` |
-| gh / glab | repo cli.github.com / WakeMeOps | như Kali | như Kali | repo `gh-cli` (dnf5) / gói Fedora |
+| gh | repo cli.github.com | như Kali | như Kali | repo `gh-cli` (dnf5) |
+| glab, gitleaks, osv-scanner, rclone, pipx | repo **duo-apt** ([xem dưới](#glab--security-scanner-repo-duo-apt)) | như Kali | như Kali | gói Fedora; osv-scanner từ GitHub Releases |
+| Semgrep / Trivy | `pipx install semgrep` / repo Trivy (deb) | như Kali | như Kali | như Kali / repo Trivy (rpm) |
 | Repo WARP | `trixie` | codename (fallback `trixie`) | codename (fallback `noble`) | `rpm/<VERSION_ID>` (fallback bản Fedora gần nhất) |
 | Container | Podman | **hỏi: Podman hoặc Docker** | Podman | Podman (bản mới của Fedora) |
 | Bộ gõ mặc định | `im-config -w` | `-w` nếu có, không thì `-n` | `-w` nếu có, không thì `-n` | `fcitx5-autostart` + imsettings |
@@ -96,7 +98,7 @@ Xong sẽ có tiếng bíp + thông báo desktop (`notify-send`, nếu có). T�
 | Gỡ Java/.NET 6 cũ | gỡ (Kali có sẵn) | chỉ gỡ gói đang cài, không có thì bỏ qua | chỉ gỡ gói đang cài, không có thì bỏ qua | chỉ gỡ gói đang cài, không có thì bỏ qua |
 | GNOME extension + tweak | — (đã có sẵn) | cài + bật như Kali ([xem dưới](#gnome-giống-kali-debian-fedora)) | — (dùng bộ của Ubuntu) | như Debian (trừ DING, Extension Manager) |
 
-Công cụ CLI: `wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`
+Công cụ CLI: `wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck` (pipx lấy từ duo-apt)
 (Fedora: `wl-clipboard xclip python3-jsonschema python-unversioned-command python3-pip ShellCheck pipx`).
 
 Trên Ubuntu/Debian/Fedora, bước **"Chuẩn bị môi trường giống Kali"** chạy đầu tiên:
@@ -110,8 +112,28 @@ Trên Ubuntu/Debian/Fedora, bước **"Chuẩn bị môi trường giống Kali"
 Nếu bước này lỗi, script dừng luôn (các bước sau phụ thuộc vào nó).
 
 Tiếp theo là bước **"Cài công cụ CLI"** (chạy trên cả Kali, vì Kali cài mới cũng thiếu `wl-clipboard`, `shellcheck`...): kiểm tra và cài gói còn thiếu trong
-`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck pipx`
+`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck`
 (`wl-copy`/`xclip` cho clipboard Wayland/X11; giống Kali: `python` trỏ tới `python3`, có `pip`/`pip3` và `python -m venv`).
+
+### glab + security scanner (repo duo-apt)
+
+Kali/Debian/Ubuntu: `glab`, `gitleaks`, `osv-scanner`, `rclone`, `pipx` lấy từ repo apt riêng **duo-apt**
+(thay WakeMeOps của bản cũ; `pipx` của Debian/Kali khá cũ). Bước **"Cài glab, gitleaks, osv-scanner, rclone, pipx"**:
+
+1. Tải khóa `duo-apt.asc`, kiểm tra file chứa **đúng một** khóa primary và fingerprint là
+   `51EEBF678BE022FD727AD9DC5A4A644D537FC837` (apt tin **mọi** khóa trong file `Signed-By`, nên khóa lạ nối thêm
+   cũng bị từ chối). Kiểm tra trên file tạm; sai => **MISMATCH**, xóa khóa + repo duo-apt, bước báo lỗi.
+2. Ghi `/etc/apt/keyrings/duo-apt.asc`, `/etc/apt/sources.list.d/duo-apt.sources` (suite `stable`, amd64/arm64).
+3. Ghim ưu tiên (`/etc/apt/preferences.d/duo-apt`, priority 990) để 5 gói này luôn lấy từ duo-apt thay vì bản
+   cùng tên của distro; sau khi cài, script kiểm tra từng gói đúng là bản của duo-apt.
+4. Máy đã chạy bản cũ: gỡ repo WakeMeOps (`wakemeops.sources`/`.list` + khóa); `glab` được nâng lên bản duo-apt.
+
+Tiếp theo: **Semgrep** cài bằng `pipx install semgrep` — dùng pipx của duo-apt, cài vào `~/.local/bin` của user
+(chạy lại script thì `pipx upgrade semgrep`). **Trivy** theo hướng dẫn chính thức (repo
+`aquasecurity.github.io/trivy-repo`, deb `generic main` / rpm); Kali có gói `trivy` riêng nên `trivy` được ghim vào repo Aqua.
+
+Fedora không dùng được repo apt: `glab gitleaks rclone pipx` có bản mới trong repo Fedora; `osv-scanner` không có
+trong repo Fedora nên lấy binary chính thức từ GitHub Releases (kiểm tra `SHA256SUMS`) vào `/usr/local/bin`.
 
 ### Node.js + pnpm
 
@@ -149,7 +171,7 @@ reboot vẫn y như trên các distro khác. Các bước không phụ thuộc d
 Chrome + fcitx5, phần tweak GNOME) dùng chung code với Debian.
 
 Kết quả giống Debian: zsh + `.zshrc` Kali làm shell mặc định, cùng bộ công cụ CLI, Java (SDKMAN), .NET 10,
-Node 26 + pnpm, gh, glab, WARP, Podman + podman-compose, fcitx5 + Unikey làm bộ gõ mặc định, GNOME như Kali.
+Node 26 + pnpm, gh, glab + security scanner, WARP, Podman + podman-compose, fcitx5 + Unikey làm bộ gõ mặc định, GNOME như Kali.
 Khác biệt nhỏ:
 
 - Repo Fedora không có **Desktop Icons NG (DING)** và **Extension Manager** → không cài 2 cái này

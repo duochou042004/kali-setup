@@ -3,6 +3,22 @@
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/).
 Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 
+## [v1.6.0] - 2026-12-19
+
+### Thay đổi
+- Kali/Debian/Ubuntu: **`glab` lấy từ repo apt riêng duo-apt** thay WakeMeOps. Bước "Cài GitLab CLI (glab)" thành **"Cài glab, gitleaks, osv-scanner, rclone, pipx (repo duo-apt)"**:
+  - Khóa `duo-apt.asc` phải chứa đúng **một** khóa primary với fingerprint `51EEBF678BE022FD727AD9DC5A4A644D537FC837` (apt tin mọi khóa trong file `Signed-By`, nên khóa lạ nối thêm cũng bị từ chối). Kiểm tra trước khi đặt vào `/etc/apt/keyrings`; sai thì xóa khóa + repo duo-apt và báo lỗi.
+  - Ghim ưu tiên (`/etc/apt/preferences.d/duo-apt`, 990) để 5 gói luôn lấy từ duo-apt thay bản cùng tên của distro, sau khi cài kiểm tra lại nguồn của từng gói.
+  - Máy đã chạy bản cũ: gỡ repo WakeMeOps (`wakemeops.sources`/`.list` + khóa).
+- **pipx** lấy từ duo-apt (bản của Debian/Kali khá cũ) => bước "Cài công cụ CLI" không cài pipx nữa (Fedora giữ nguyên, pipx của Fedora đủ mới).
+
+### Thêm
+- Bước **"Cài Semgrep qua pipx"**: `pipx install semgrep` bằng pipx của duo-apt (Fedora: pipx của Fedora), vào `~/.local/bin`; chạy lại script thì `pipx upgrade`.
+- Bước **"Cài Trivy"** theo hướng dẫn chính thức (repo `aquasecurity.github.io/trivy-repo`: deb `generic main`, Fedora dùng repo rpm). Kali có gói `trivy` riêng (`…-0kali1`, cùng số upstream thì apt coi là mới hơn) => ghim `trivy` vào repo Aqua (`/etc/apt/preferences.d/trivy`).
+- Fedora: bước **"Cài glab, gitleaks, osv-scanner, rclone (dnf + GitHub)"** — `glab gitleaks rclone` từ repo Fedora; `osv-scanner` không có trong repo Fedora nên tải binary chính thức từ GitHub Releases, kiểm tra `SHA256SUMS`, cài vào `/usr/local/bin`.
+- Fedora: zsh đăng nhập có `~/.local/bin` trong PATH như Kali/Debian (nơi pipx cài semgrep): thêm đoạn PATH giống `/etc/skel/.profile` của Debian vào `~/.profile` (`~/.zprofile` của Kali nạp file này; bash trên Fedora dùng `~/.bash_profile` nên không ảnh hưởng).
+- Smoke test: kiểm tra khóa/repo/pin duo-apt, từng gói lấy từ duo-apt, repo WakeMeOps cũ bị gỡ (giả lập trên Kali), Semgrep cài qua pipx, và `gitleaks osv-scanner rclone pipx semgrep trivy` chạy được từ zsh.
+
 ## [v1.5.1] - 2026-12-17
 
 ### Sửa
