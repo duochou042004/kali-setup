@@ -378,23 +378,43 @@ apt_purge_known "Java (apt)" \
 )
 
 remove_dotnet6() ( set -e
-apt_purge_known ".NET 6" \
+# dotnet-host dùng chung cho mọi phiên bản .NET: gỡ nó là apt gỡ luôn .NET 10 (chạy lại script trên máy
+# đã cài xong) => chỉ gỡ khi máy không có phiên bản .NET nào khác ngoài 6
+local host=(dotnet-host)
+if dpkg-query -W -f='${Package} ${db:Status-Status}\n' 'dotnet-hostfxr-*' 2>/dev/null \
+   | awk '$2 == "installed" && $1 != "dotnet-hostfxr-6.0" {f=1} END {exit !f}'; then
+  echo "  (giữ dotnet-host: đang có .NET phiên bản khác dùng)"
+  host=()
+fi
+apt_purge_known ".NET 6" "${host[@]}" \
   dotnet-sdk-6.0 \
   dotnet-runtime-6.0 \
   dotnet-runtime-deps-6.0 \
-  dotnet-host \
   dotnet-hostfxr-6.0 \
   dotnet-apphost-pack-6.0 \
   dotnet-targeting-pack-6.0
 )
 
-JAVA_DOTNET_LEFTOVERS=(/usr/share/dotnet /usr/lib/jvm/java-25-openjdk-amd64
-                       /usr/lib/jvm/java-1.25.0-openjdk-amd64 "$HOME/.dotnet" "$HOME/.nuget")
+JAVA_LEFTOVERS=(/usr/lib/jvm/java-25-openjdk-amd64 /usr/lib/jvm/java-1.25.0-openjdk-amd64)
+DOTNET_LEFTOVERS=(/usr/share/dotnet "$HOME/.dotnet" "$HOME/.nuget")
+# Thư mục Java/.NET còn sót, ghi vào mảng LEFTOVERS (dùng chung với Fedora, gọi trong hàm bước).
+# Vẫn còn lệnh dotnet sau bước "Gỡ .NET 6" => .NET đang dùng (vd .NET 10, chạy lại script): KHÔNG phải đồ
+# sót. /usr/share/dotnet là nơi gói Microsoft cài .NET 10; ~/.dotnet/tools, ~/.nuget là dữ liệu của user.
+find_leftovers() {
+  local d dirs=("${JAVA_LEFTOVERS[@]}")
+  if command -v dotnet >/dev/null; then
+    echo "  (giữ .NET đang dùng, ~/.dotnet và ~/.nuget)"
+  else
+    dirs+=("${DOTNET_LEFTOVERS[@]}")
+  fi
+  LEFTOVERS=()
+  for d in "${dirs[@]}"; do if [[ -e "$d" ]]; then LEFTOVERS+=("$d"); fi; done
+}
 cleanup() ( set -e
+find_leftovers
 # Ubuntu/Debian cài mới: không có Java/.NET sót lại, không có gói thừa => bỏ qua
 if ! is_kali; then
-  local d left=0
-  for d in "${JAVA_DOTNET_LEFTOVERS[@]}"; do [[ -e "$d" ]] && left=1; done
+  local left=${#LEFTOVERS[@]}
   update-alternatives --list java >/dev/null 2>&1 && left=1
   update-alternatives --list javac >/dev/null 2>&1 && left=1
   apt-get -s autoremove 2>/dev/null | grep -q '^Remv' && left=1
@@ -405,10 +425,10 @@ sudo apt autoremove --purge -y
 sudo apt clean
 
 # Xóa thư mục còn sót
-sudo rm -rf /usr/share/dotnet
-sudo rm -rf /usr/lib/jvm/java-25-openjdk-amd64
-sudo rm -rf /usr/lib/jvm/java-1.25.0-openjdk-amd64
-rm -rf ~/.dotnet ~/.nuget
+if (( ${#LEFTOVERS[@]} )); then
+  echo "Xóa: ${LEFTOVERS[*]}"
+  sudo rm -rf -- "${LEFTOVERS[@]}"
+fi
 
 # Xóa alternatives
 sudo update-alternatives --remove-all java 2>/dev/null || true

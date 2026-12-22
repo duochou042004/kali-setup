@@ -34,7 +34,7 @@ Thay `main` bằng tag (xem [Releases](https://github.com/duochou042004/kali-set
 `install.sh` của tag nào tự lấy `kali-setup.sh` + `dotfiles/` của đúng tag đó:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/v1.7.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/v1.7.1/install.sh | bash
 ```
 
 Mỗi GitHub Release có sẵn lệnh cài kèm checksum (`KALI_SETUP_SHA256`) và file `SHA256SUMS`.
@@ -77,6 +77,7 @@ Không có bước nào lỗi.
   (gói `google-chrome-stable`), mà Kali/Ubuntu/Debian cài mới đều chưa có Chrome. Cài Chrome rồi chạy lại script.
 - **"Gỡ Java cũ" / "Gỡ .NET 6" / "Dọn dẹp"** trên Ubuntu/Debian bị bỏ qua khi máy không có sẵn
   Java/.NET (máy cài mới đều vậy — khác Kali có sẵn OpenJDK). Nếu bạn đã tự cài các gói đó thì vẫn gỡ như Kali.
+  Chạy lại script thì .NET đang dùng (vd .NET 10), `~/.dotnet` và `~/.nuget` được giữ nguyên.
 - **"GNOME giống Kali"** (Debian, Fedora) bị bỏ qua khi máy không có desktop GNOME (`gnome-shell`).
 - **Debian**: tới bước **"Cài Podman hoặc Docker (chọn)"** script dừng lại hỏi ([xem dưới](#podman-hoặc-docker-debian)).
 
@@ -276,7 +277,7 @@ git clone https://github.com/duochou042004/kali-setup && cd kali-setup && ./kali
 | [fedora-setup.sh](fedora-setup.sh) | Các bước riêng cho Fedora (dnf), được `kali-setup.sh` nạp khi nhận diện ra Fedora |
 | [install.sh](install.sh) | Bootstrapper cho `curl \| bash` |
 | [dotfiles/](dotfiles/) | `.zshrc`/`.zprofile` của Kali cho Ubuntu/Debian |
-| [tests/smoke.sh](tests/smoke.sh) | Chạy toàn bộ script trong container rồi kiểm tra kết quả |
+| [tests/smoke.sh](tests/smoke.sh) | Chạy toàn bộ script 2 lần trong container (cài mới + chạy lại) rồi kiểm tra kết quả |
 | [tests/run-local.sh](tests/run-local.sh) | Chạy smoke test song song (như CI) bằng podman/docker |
 | [scripts/release.sh](scripts/release.sh) | Phát hành tag tự ghim phiên bản |
 | [CHANGELOG.md](CHANGELOG.md) | Lịch sử thay đổi (ghi chú cho GitHub Release lấy từ đây) |

@@ -147,14 +147,16 @@ dnf_remove_installed ".NET 6" 'dotnet-*6.0*' 'aspnetcore-*6.0*'
 )
 
 fedora_cleanup() ( set -e
-local d left=0
-for d in "${JAVA_DOTNET_LEFTOVERS[@]}"; do [[ -e "$d" ]] && left=1; done
+find_leftovers
+local left=${#LEFTOVERS[@]}
 alternatives --list 2>/dev/null | grep -qE '^(java|javac)[[:space:]]' && left=1
 (( left )) || skip "không có Java/.NET nào sót lại để dọn"
 sudo dnf autoremove -y
 sudo dnf clean all
-sudo rm -rf /usr/share/dotnet /usr/lib/jvm/java-25-openjdk-amd64 /usr/lib/jvm/java-1.25.0-openjdk-amd64
-rm -rf ~/.dotnet ~/.nuget
+if (( ${#LEFTOVERS[@]} )); then
+  echo "Xóa: ${LEFTOVERS[*]}"
+  sudo rm -rf -- "${LEFTOVERS[@]}"
+fi
 sudo alternatives --remove-all java 2>/dev/null || true
 sudo alternatives --remove-all javac 2>/dev/null || true
 )

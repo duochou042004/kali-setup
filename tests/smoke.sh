@@ -232,5 +232,23 @@ else
   echo "  ✗ thiếu công cụ trong zsh"; fail=1
 fi
 
+# Chạy lại script trên máy đã cài xong: không bước nào lỗi, không gỡ .NET 10, không xóa dữ liệu dotnet của user
+echo "::group::Chạy install.sh lần 2"
+sudo -u tester -H bash -c 'mkdir -p ~/.dotnet/tools ~/.nuget/packages && touch ~/.dotnet/tools/giu-lai ~/.nuget/packages/giu-lai'
+host_time() { if [[ "$ID" == fedora ]]; then rpm -q --qf '%{INSTALLTIME}' dotnet-host; else stat -c %Y /var/lib/dpkg/info/dotnet-host*.list; fi; }
+before="$(host_time)"
+rm -f /home/tester/kali-setup.log
+script -qec "sudo -u tester -i env KALI_SETUP_CONTAINER=$ENGINE ./kali-setup/install.sh" /dev/null </dev/null
+echo "::endgroup::"
+log="$(sed 's/\x1b\[[0-9;]*m//g' /home/tester/kali-setup.log)"
+echo "Kết quả chạy lần 2:"
+check "lần 2: đã chạy tới phần Tổng kết" grep -q '^==> Tổng kết' <<<"$log"
+check "lần 2: không có bước nào lỗi" bash -c '! grep -q "^Các bước lỗi:" <<<"$1"' _ "$log"
+check "lần 2: .NET 10 không bị gỡ rồi cài lại" test -n "$before" -a "$before" = "$(host_time)"
+check "lần 2: dotnet vẫn chạy" sudo -u tester -H zsh -lic '[[ "$(dotnet --version)" == 10.* ]]'
+check "lần 2: giữ ~/.dotnet/tools và ~/.nuget của user" \
+  test -e /home/tester/.dotnet/tools/giu-lai -a -e /home/tester/.nuget/packages/giu-lai
+check "lần 2: fzf vẫn chỉ nạp 1 lần" bash -c '[[ "$(grep -c "fzf --zsh" /home/tester/.zshrc)" == 1 ]]'
+
 (( fail )) && echo "SMOKE TEST: FAIL" || echo "SMOKE TEST: PASS"
 exit "$fail"

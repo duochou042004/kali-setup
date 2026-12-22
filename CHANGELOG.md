@@ -3,6 +3,16 @@
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/).
 Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 
+## [v1.7.1] - 2026-12-22
+
+### Sửa
+- **Chạy lại script trên máy đã cài xong làm mất dữ liệu dotnet của user**: bước "Gỡ .NET 6" gỡ `dotnet-host` (gói dùng chung cho mọi phiên bản) nên apt gỡ luôn .NET 10, rồi bước "Dọn dẹp" xóa `/usr/share/dotnet`, `~/.dotnet` (gồm dotnet tool tự cài) và `~/.nuget`; .NET 10 sau đó được cài lại nhưng tool và cache thì mất. Fedora cũng bị xóa `~/.dotnet`, `~/.nuget`. Giờ:
+  - Chỉ gỡ `dotnet-host` khi máy không có phiên bản .NET nào khác ngoài 6.
+  - Còn .NET đang dùng thì giữ nguyên `/usr/share/dotnet`, `~/.dotnet`, `~/.nuget`. Máy chỉ có .NET 6 (Kali cài mới) vẫn được dọn sạch như trước.
+
+### Thêm
+- Smoke test chạy script **lần 2** trên cùng máy: không bước nào lỗi, .NET 10 không bị gỡ, dữ liệu dotnet của user còn nguyên.
+
 ## [v1.7.0] - 2026-12-22
 
 ### Thêm
