@@ -11,6 +11,7 @@ Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 - Bật fzf trong `~/.zshrc` (`source <(fzf --zsh)`: Ctrl+R, Ctrl+T, Alt+C); đã có dòng này thì không thêm lần nữa.
 - Bước "Cài công cụ CLI" thêm **`python3-yaml`, `yamllint`, `qemu-user-static`**. Kali và Ubuntu 26.04 đã bỏ gói `qemu-user-static` nên cài `qemu-user qemu-user-binfmt`.
 - Smoke test: từng gói đúng nguồn backports, không gói ngoài danh sách bị kéo theo, không khai báo repo trùng (nhánh Debian + Docker giả lập máy đã tự thêm backports), fzf chỉ nạp một lần, các công cụ mới chạy được.
+- Smoke test Fedora: tự chuyển mirror khi tải dưới 100 KB/s (CI từng treo hết 30 phút vì mirror ~20 KB/s). Chỉ áp dụng trong container test.
 
 ### Sửa
 - Bước duo-apt không còn báo lỗi khi máy đã cài sẵn bản distro **mới hơn** duo-apt (apt không hạ cấp): giữ nguyên bản đang có.

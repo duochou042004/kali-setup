@@ -24,6 +24,9 @@ check() {  # check "mô tả" lệnh...
 echo "::group::Chuẩn bị container ($PRETTY_NAME${ENGINE:+, $ENGINE})"
 ln -fs /usr/share/zoneinfo/UTC /etc/localtime
 if [[ "$ID" == fedora ]]; then
+  # CI đôi khi gặp mirror Fedora ~20 KB/s: dnf mặc định chỉ bỏ mirror khi < 1 KB/s (minrate=1000) nên
+  # treo tới hết 30 phút của job. Trong container test: < 100 KB/s suốt 15s thì chuyển mirror khác.
+  printf '[main]\nminrate=100k\ntimeout=15\n' > /etc/dnf/libdnf5.conf.d/90-smoke-test.conf
   # Fedora Workstation có sẵn sudo, script (util-linux), desktop GNOME; image fedora thì tối giản.
   # gnome-shell tối giản (không weak deps) để test bước "GNOME giống Kali" như Debian.
   dnf install -y -q --setopt=install_weak_deps=False sudo util-linux-script tzdata gnome-shell >/dev/null || exit 1
