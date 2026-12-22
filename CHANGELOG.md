@@ -3,6 +3,19 @@
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/).
 Mục của mỗi tag được dùng làm ghi chú GitHub Release.
 
+## [v1.7.0] - 2026-12-22
+
+### Thêm
+- **Debian**: bước **"Bật Debian backports + nâng git, curl, shellcheck..."** ngay sau bước chuẩn bị môi trường. Thêm kho chính thức `<codename>-backports` (`debian-backports.sources`) rồi chỉ nâng `git git-man curl libcurl4t64 libcurl3t64-gnutls shellcheck wl-clipboard` bằng `-t` (Debian 13: git 2.47 → 2.53, curl 8.14 → 8.23, shellcheck 0.10 → 0.11, wl-clipboard 2.2 → 2.3). Kho để priority 100 nên không gói nào khác bị kéo theo (trừ thư viện mà các gói đó cần). Máy đã tự thêm backports thì dùng lại, không khai báo trùng. README có lệnh tự chọn thêm kernel, mesa, QEMU...
+- **`fzf`, `lazygit`, `actionlint`** từ duo-apt (Kali/Debian/Ubuntu). Fedora: `fzf`, `lazygit` từ repo Fedora, `actionlint` từ GitHub Releases (kiểm tra SHA-256).
+- Bật fzf trong `~/.zshrc` (`source <(fzf --zsh)`: Ctrl+R, Ctrl+T, Alt+C); đã có dòng này thì không thêm lần nữa.
+- Bước "Cài công cụ CLI" thêm **`python3-yaml`, `yamllint`, `qemu-user-static`**. Kali và Ubuntu 26.04 đã bỏ gói `qemu-user-static` nên cài `qemu-user qemu-user-binfmt`.
+- Smoke test: từng gói đúng nguồn backports, không gói ngoài danh sách bị kéo theo, không khai báo repo trùng (nhánh Debian + Docker giả lập máy đã tự thêm backports), fzf chỉ nạp một lần, các công cụ mới chạy được.
+
+### Sửa
+- Bước duo-apt không còn báo lỗi khi máy đã cài sẵn bản distro **mới hơn** duo-apt (apt không hạ cấp): giữ nguyên bản đang có.
+- Bước Semgrep: hết cảnh báo nhầm `'~/.local/bin' is not on your PATH` của pipx trong log.
+
 ## [v1.6.0] - 2026-12-19
 
 ### Thay đổi

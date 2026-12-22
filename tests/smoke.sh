@@ -74,6 +74,13 @@ if [[ "$ID" == debian ]]; then
   apt-get install -y -qq --no-install-recommends gnome-shell >/dev/null || exit 1
 fi
 
+# Debian nhánh Docker: giả lập máy đã tự thêm trixie-backports bằng tay (.list) => script phải dùng lại,
+# không khai báo trùng. Nhánh Podman: máy chưa có, script tự thêm.
+if [[ "$ID" == debian && "$ENGINE" == docker ]]; then
+  echo "deb http://deb.debian.org/debian ${VERSION_CODENAME}-backports main" \
+    > "/etc/apt/sources.list.d/${VERSION_CODENAME}-backports.list"
+fi
+
 useradd -m -s /bin/bash tester
 [[ "$ID" == kali ]] && chsh -s /usr/bin/zsh tester
 printf 'tester ALL=(ALL) NOPASSWD:ALL\nDefaults env_keep += "DEBIAN_FRONTEND TZ"\n' > /etc/sudoers.d/tester
@@ -151,6 +158,23 @@ elif [[ "$ID" != kali ]]; then
 fi
 check "công cụ CLI: wl-copy xclip python pip pip3 shellcheck pipx" \
   bash -c 'for c in wl-copy xclip python pip pip3 shellcheck pipx; do command -v $c || exit 1; done; python -c "import jsonschema"'
+check "công cụ CLI: yamllint, PyYAML, qemu-user (aarch64)" \
+  bash -c 'command -v yamllint && python -c "import yaml" && { command -v qemu-aarch64 || command -v qemu-aarch64-static; }'
+check "fzf: ~/.zshrc nạp đúng 1 lần" bash -c '[[ "$(grep -c "fzf --zsh" /home/tester/.zshrc)" == 1 ]]'
+if [[ "$ID" == debian ]]; then
+  bpo="${VERSION_CODENAME}-backports"
+  for p in git git-man curl libcurl4t64 libcurl3t64-gnutls shellcheck wl-clipboard; do
+    check "backports: $p từ $bpo" bash -c \
+      'v=$(dpkg-query -W -f="\${Version}" "$1") && apt-cache policy "$1" | grep -A1 -F "*** $v " | grep -qF " $2/"' _ "$p" "$bpo"
+  done
+  check "backports: khai báo đúng 1 file" bash -c '[[ "$(grep -rl "$1" /etc/apt/sources.list.d | wc -l)" == 1 ]]' _ "$bpo"
+  check "backports: apt không báo repo trùng" bash -c '! apt-get update 2>&1 | grep "configured multiple times"'
+  # Ngoài các gói được chọn, chỉ thư viện chúng cần (lib*, vd libngtcp2 của curl) được lấy từ backports
+  echo "  từ backports: $(dpkg-query -W -f='${Package} ${Version}\n' | awk '/~bpo/ {printf "%s ", $1}')"
+  extra="$(dpkg-query -W -f='${Package} ${Version}\n' | grep '~bpo' \
+    | grep -Ev '^(git|git-man|curl|shellcheck|wl-clipboard|lib[^ ]*) ')"
+  if [[ -z "$extra" ]]; then echo "  ✓ backports: không kéo theo gói khác (trừ thư viện)"; else echo "  ✗ backports kéo theo: $extra"; fail=1; fi
+fi
 check "python -m venv dùng được" \
   bash -c 'd=$(mktemp -d) && python -m venv "$d/v" && "$d/v/bin/pip" --version && rm -rf "$d"'
 if [[ "$ID" != kali ]]; then
@@ -163,7 +187,7 @@ if [[ "$ID" != fedora ]]; then
   check "duo-apt: khóa đúng 1 primary + fingerprint đã công bố" bash -c \
     '[[ "$(gpg --show-keys --with-colons /etc/apt/keyrings/duo-apt.asc | awk -F: '"'"'$1=="pub"{n++} $1=="fpr"&&!f{f=$10} END{print n" "f}'"'"')" == "1 51EEBF678BE022FD727AD9DC5A4A644D537FC837" ]]'
   check "duo-apt: repo + pin" bash -c 'grep -q "^URIs: '"$duo"'" /etc/apt/sources.list.d/duo-apt.sources && grep -q "o=duo-apt" /etc/apt/preferences.d/duo-apt'
-  for p in glab gitleaks osv-scanner rclone pipx; do
+  for p in glab gitleaks osv-scanner rclone pipx fzf lazygit actionlint; do
     check "duo-apt: $p cài từ duo-apt" bash -c \
       'v=$(dpkg-query -W -f="\${Version}" "$1") && apt-cache policy "$1" | grep -A1 -F "*** $v " | grep -qF "$2"' _ "$p" "$duo"
   done
@@ -181,7 +205,7 @@ fi
 
 # Chạy trong zsh đăng nhập + tương tác, như mở terminal mới sau khi reboot
 { echo "ENGINE=$ENGINE"; cat <<'EOF'
-for c in java node npm corepack pnpm dotnet gh glab gitleaks osv-scanner rclone pipx semgrep trivy $ENGINE; do
+for c in java node npm corepack pnpm dotnet gh glab gitleaks osv-scanner rclone pipx fzf lazygit actionlint semgrep trivy $ENGINE; do
   command -v $c >/dev/null || { echo "thiếu $c"; exit 1; }
 done
 echo "  java   : $(java -version 2>&1 | head -1)"
@@ -191,6 +215,8 @@ echo "  gh     : $(gh --version | head -1)"
 echo "  glab   : $(glab --version | head -1)   pipx: $(pipx --version)"
 echo "  scan   : gitleaks $(gitleaks version)   osv-scanner $(osv-scanner --version | head -1 | awk '{print $NF}')"
 echo "  scan   : semgrep $(semgrep --version)   $(trivy --version | head -1)   $(rclone version | head -1)"
+echo "  tui    : fzf $(fzf --version)   actionlint $(actionlint -version | head -1)"
+echo "  git    : $(git --version)   $(curl --version | head -1 | cut -d' ' -f1,2)"
 echo "  $ENGINE : $($ENGINE --version)"
 [[ $ENGINE != docker ]] || docker compose version || { echo "thiếu docker compose"; exit 1; }
 echo "  prompt : $PROMPT_ALTERNATIVE"

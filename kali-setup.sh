@@ -83,8 +83,11 @@ if [[ "$DISTRO_ID" == fedora ]]; then
 else
 # Ubuntu/Debian: dựng môi trường giống Kali TRƯỚC (xem phần "Chạy" bên dưới)
 is_kali || STEPS+=("Chuẩn bị môi trường giống Kali (gói nền + zsh)|prepare_env")
+# Debian stable: git, curl... trong main bị đóng băng từ lúc phát hành => lấy bản mới từ kho backports
+# chính thức. Chạy sớm để các bước sau dùng luôn git/curl mới
+[[ "$DISTRO_ID" == debian ]] && STEPS+=("Bật Debian backports + nâng git, curl, shellcheck...|setup_backports")
 # Mọi distro (Kali cài mới cũng thiếu wl-clipboard, shellcheck...)
-STEPS+=("Cài công cụ CLI (clipboard, Python, shellcheck)|install_cli_tools")
+STEPS+=("Cài công cụ CLI (clipboard, Python, shellcheck, yamllint, qemu-user)|install_cli_tools")
 STEPS+=(
   "Gỡ Java cũ (apt)|remove_java"
   "Gỡ .NET 6|remove_dotnet6"
@@ -94,7 +97,7 @@ STEPS+=(
   "Cài Node.js 26 LTS + pnpm qua nvm|install_node"
   "Cấu hình Git|git_config"
   "Cài GitHub CLI (gh)|install_gh"
-  "Cài glab, gitleaks, osv-scanner, rclone, pipx (repo duo-apt)|install_duo_tools"
+  "Cài glab, lazygit, fzf, actionlint, scanner, rclone, pipx (repo duo-apt)|install_duo_tools"
   "Cài Semgrep qua pipx|install_semgrep"
   "Cài Trivy|install_trivy"
   "Cài Cloudflare WARP|install_warp"
@@ -230,12 +233,73 @@ getent passwd "$USER" | cut -d: -f7
 zsh --version
 )
 
-# Mọi distro: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck).
+# Bản đang cài của gói $1 có lấy từ repo có chuỗi $2 trong dòng nguồn (apt-cache policy) không
+pkg_from_repo() {
+  local v; v="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null)" || return 1
+  apt-cache policy "$1" | grep -A1 -F "*** $v " | grep -F -- "$2" >/dev/null
+}
+
+# Debian: kho <codename>-backports (gói mới từ testing, build lại cho stable). apt để priority 100 nên
+# KHÔNG gói nào tự nhảy sang backports; chỉ nâng các gói dưới đây bằng -t (kèm thư viện chúng cần, vd
+# curl cần libngtcp2/libnghttp3 mới). Gói đã lấy từ backports thì
+# các lần "apt upgrade" sau vẫn được nâng tiếp trong backports.
+# libcurl*: liệt kê rõ vì -t không tự nâng thư viện đang cài nếu bản cũ vẫn thỏa Depends (git dùng
+# libcurl3t64-gnutls). Kernel, mesa, openssh, qemu... cũng có nhưng để user tự chọn (xem README).
+BACKPORTS_PKGS=(git git-man curl libcurl4t64 libcurl3t64-gnutls shellcheck wl-clipboard)
+setup_backports() ( set -eE
+trap 'echo "  -> lệnh lỗi: $BASH_COMMAND (mã $?)" >&2' ERR
+local suite="${DISTRO_CODENAME}-backports" p code want=()
+[[ -n "$DISTRO_CODENAME" ]] || skip "không rõ codename của Debian - không chọn được kho backports"
+# Đã tự thêm backports trước đó (file .list/.sources bất kỳ) => dùng luôn, tránh khai báo trùng
+if apt-cache policy | grep -F "n=${suite}," >/dev/null; then
+  echo "Đã có kho $suite, dùng luôn"
+else
+  code="$(curl -sIL --retry 3 -o /dev/null -w '%{http_code}' "http://deb.debian.org/debian/dists/${suite}/InRelease" || true)"
+  [[ "$code" != 404 ]] || skip "Debian không có kho $suite"
+  sudo tee /etc/apt/sources.list.d/debian-backports.sources <<EOF
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: ${suite}
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+  sudo apt-get update
+fi
+
+for p in "${BACKPORTS_PKGS[@]}"; do
+  if apt-cache madison "$p" | grep -F " ${suite}/" >/dev/null; then
+    want+=("$p")
+  else
+    echo "  ($p: không có trong $suite, giữ bản của Debian ${DISTRO_VERSION})"
+  fi
+done
+(( ${#want[@]} )) || skip "$suite chưa có gói nào cần nâng"
+sudo apt-get install -y -t "$suite" "${want[@]}"
+for p in "${want[@]}"; do
+  if pkg_from_repo "$p" " ${suite}/"; then code="$suite"; else code="nguồn khác, mới hơn $suite"; fi
+  echo "  $p $(dpkg-query -W -f='${Version}' "$p") ($code)"
+done
+git --version
+curl --version | sed -n 1p
+)
+
+# Mọi distro: công cụ dòng lệnh hay dùng (clipboard cho Wayland/X11, Python, shellcheck, yamllint) và
+# qemu-user (chạy binary/container kiến trúc khác, vd docker run --platform linux/arm64).
 # pipx KHÔNG lấy ở đây: bản của distro cũ (Debian 13: 1.7.x) => lấy từ duo-apt (install_duo_tools)
-CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck)
+CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck
+           python3-yaml yamllint)
 install_cli_tools() ( set -e
-local p missing=()
-for p in "${CLI_TOOLS[@]}"; do
+local p missing=() tools=("${CLI_TOOLS[@]}")
+# qemu-user-static: Debian 13 còn gói (kéo theo qemu-user + qemu-user-binfmt); Kali và Ubuntu mới đã bỏ,
+# chỉ còn là tên ảo do qemu-user-binfmt cung cấp => cài thẳng 2 gói thật. Đã có 2 gói thật (vd nâng QEMU
+# từ backports, lúc đó apt gỡ qemu-user-static) thì không đòi cài lại gói cũ
+if ! dpkg-query -W -f='${Status}' qemu-user-binfmt 2>/dev/null | grep 'install ok installed' >/dev/null \
+   && apt-cache policy qemu-user-static 2>/dev/null | grep 'Candidate: [0-9]' >/dev/null; then
+  tools+=(qemu-user-static)
+else
+  tools+=(qemu-user qemu-user-binfmt)
+fi
+for p in "${tools[@]}"; do
   if dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed'; then
     echo "  (đã có $p)"
   else
@@ -246,11 +310,13 @@ if (( ${#missing[@]} )); then
   echo "Cài: ${missing[*]}"
   sudo apt update && sudo apt install -y "${missing[@]}"
 else
-  echo "Đã có đủ: ${CLI_TOOLS[*]}"
+  echo "Đã có đủ: ${tools[*]}"
 fi
 python --version
 pip --version
 shellcheck --version | sed -n 2p
+yamllint --version
+qemu-aarch64 --version | sed -n 1p
 )
 
 # ---------- Setup developer chuẩn ----------
@@ -500,13 +566,29 @@ install_gh() ( set -e
 	&& sudo apt install gh -y
 )
 
-# Repo apt riêng duo-apt (thay WakeMeOps): glab + gitleaks, osv-scanner, rclone, pipx bản mới.
+# Phím tắt fzf trong zsh (Ctrl+R lịch sử lệnh, Ctrl+T chọn file, Alt+C cd, **<Tab>). Thêm vào cuối
+# ~/.zshrc (sau compinit); đã có dòng "fzf --zsh" (tự thêm tay, chạy lại script) thì giữ nguyên
+enable_fzf_zsh() {
+  if grep -Eqs '^[^#]*fzf --zsh' ~/.zshrc; then
+    echo "Đã nạp fzf trong .zshrc, giữ nguyên"
+  else
+    cat >> ~/.zshrc <<'EOF'
+
+# fzf: Ctrl+R (lịch sử), Ctrl+T (file), Alt+C (cd), **<Tab>
+if command -v fzf >/dev/null; then source <(fzf --zsh); fi
+EOF
+    echo "Đã bật fzf trong ~/.zshrc"
+  fi
+}
+
+# Repo apt riêng duo-apt (thay WakeMeOps): glab, lazygit, fzf, actionlint, gitleaks, osv-scanner, rclone,
+# pipx bản mới (actionlint không có trong repo distro; lazygit/fzf/pipx của Debian khá cũ).
 # Gói "Architecture: all" (pipx) và Go tĩnh => dùng chung cho Kali/Debian/Ubuntu (suite "stable").
 DUO_APT_URL=https://pub-5a5f631b04af4b0686866d0ba0481674.r2.dev
 DUO_APT_FPR=51EEBF678BE022FD727AD9DC5A4A644D537FC837
 DUO_APT_KEY=/etc/apt/keyrings/duo-apt.asc
 DUO_APT_SOURCES=/etc/apt/sources.list.d/duo-apt.sources
-DUO_APT_PKGS=(glab gitleaks osv-scanner rclone pipx)
+DUO_APT_PKGS=(glab gitleaks osv-scanner rclone pipx fzf lazygit actionlint)
 
 # Thêm repo duo-apt (gọi trong hàm bước). Khóa phải chứa ĐÚNG MỘT khóa primary và đúng fingerprint
 # đã công bố: apt tin MỌI khóa trong file Signed-By, nên file có khóa lạ nối thêm cũng bị từ chối.
@@ -540,7 +622,7 @@ Architectures: amd64 arm64
 Signed-By: $DUO_APT_KEY
 EOF
 
-  # Ưu tiên duo-apt cho 5 gói này (distro có thể có bản cũ cùng tên: pipx, rclone, gitleaks...).
+  # Ưu tiên duo-apt cho các gói này (distro có thể có bản cũ cùng tên: pipx, rclone, fzf, lazygit...).
   # 990 > 500 (mặc định) => luôn chọn bản duo-apt; < 1000 nên không bao giờ hạ cấp gói đã cài.
   sudo tee /etc/apt/preferences.d/duo-apt >/dev/null <<EOF
 Package: ${DUO_APT_PKGS[*]}
@@ -565,12 +647,16 @@ EOF
 install_duo_tools() ( set -e
 setup_duo_apt
 sudo apt-get install -y "${DUO_APT_PKGS[@]}"
-# Kiểm tra từng gói thật sự lấy từ duo-apt (không phải bản cùng tên của distro)
-local p ver
+# Kiểm tra từng gói thật sự lấy từ duo-apt (không phải bản cũ cùng tên của distro). Ngoại lệ: máy đã
+# cài sẵn bản distro mới hơn duo-apt (vd fzf trên Kali) => apt không hạ cấp, giữ nguyên là đúng
+local p ver cand
 for p in "${DUO_APT_PKGS[@]}"; do
   ver="$(dpkg-query -W -f='${Version}' "$p")"
-  if apt-cache policy "$p" | grep -A1 -F "*** $ver " | grep -qF "$DUO_APT_URL"; then
+  cand="$(apt-cache madison "$p" | grep -F "$DUO_APT_URL" | awk 'NR==1 {print $3}')"
+  if pkg_from_repo "$p" "$DUO_APT_URL"; then
     echo "  $p $ver (duo-apt)"
+  elif [[ -n "$cand" ]] && dpkg --compare-versions "$ver" gt "$cand"; then
+    echo "  $p $ver (bản đang cài mới hơn duo-apt $cand, giữ nguyên)"
   else
     echo "  $p $ver KHÔNG phải bản của duo-apt" >&2; exit 1
   fi
@@ -580,11 +666,17 @@ gitleaks version
 osv-scanner --version | head -1
 rclone version | head -1
 pipx --version
+fzf --version
+lazygit --version
+actionlint -version | sed -n 1p
+enable_fzf_zsh
 )
 
 # Semgrep qua pipx (pipx của duo-apt / Fedora), cài vào ~/.local/bin của user (không sudo).
 # Chạy lại script => nâng cấp semgrep thay vì báo "already installed".
 install_semgrep() ( set -e
+# ~/.local/bin chỉ vào PATH ở lần đăng nhập sau (~/.profile) => thêm tạm để pipx khỏi cảnh báo nhầm
+export PATH="$HOME/.local/bin:$PATH"
 command -v pipx >/dev/null || { echo "Chưa có pipx (bước cài pipx lỗi?)" >&2; exit 1; }
 echo "pipx: $(command -v pipx) $(pipx --version)"
 if pipx list --short 2>/dev/null | grep -q '^semgrep '; then

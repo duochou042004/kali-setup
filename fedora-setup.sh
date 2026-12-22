@@ -17,7 +17,7 @@ fi
 
 STEPS=(
   "Chuẩn bị môi trường giống Kali (gói nền + zsh)|fedora_prepare_env"
-  "Cài công cụ CLI (clipboard, Python, shellcheck, pipx)|fedora_install_cli_tools"
+  "Cài công cụ CLI (clipboard, Python, shellcheck, yamllint, qemu-user, pipx)|fedora_install_cli_tools"
   "Gỡ Java cũ (dnf)|fedora_remove_java"
   "Gỡ .NET 6|fedora_remove_dotnet6"
   "Dọn dẹp + xóa alternatives|fedora_cleanup"
@@ -26,7 +26,7 @@ STEPS=(
   "Cài Node.js 26 LTS + pnpm qua nvm|install_node"
   "Cấu hình Git|git_config"
   "Cài GitHub CLI (gh)|fedora_install_gh"
-  "Cài glab, gitleaks, osv-scanner, rclone (dnf + GitHub)|fedora_install_scanners"
+  "Cài glab, lazygit, fzf, actionlint, scanner, rclone (dnf + GitHub)|fedora_install_scanners"
   "Cài Semgrep qua pipx|install_semgrep"
   "Cài Trivy|fedora_install_trivy"
   "Cài Cloudflare WARP|fedora_install_warp"
@@ -107,7 +107,8 @@ zsh --version
 
 # Cùng bộ công cụ như CLI_TOOLS của Kali/Debian, theo tên gói Fedora
 # (python-unversioned-command = python-is-python3; venv có sẵn trong python3)
-FEDORA_CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-unversioned-command python3-pip ShellCheck pipx)
+FEDORA_CLI_TOOLS=(wl-clipboard xclip python3-jsonschema python-unversioned-command python3-pip ShellCheck pipx
+                  python3-pyyaml yamllint qemu-user-static)
 fedora_install_cli_tools() ( set -e
 local p missing=()
 for p in "${FEDORA_CLI_TOOLS[@]}"; do
@@ -122,6 +123,8 @@ fi
 python --version
 pip --version
 shellcheck --version | sed -n 2p
+yamllint --version
+qemu-aarch64-static --version | sed -n 1p
 pipx --version
 )
 
@@ -170,20 +173,28 @@ sudo dnf install -y gh --repo gh-cli
 gh --version | head -1
 )
 
-# Repo duo-apt chỉ có gói .deb. Fedora có sẵn bản mới của glab, gitleaks, rclone, pipx trong repo
-# chính thức (pipx đã cài ở bước công cụ CLI). osv-scanner không có trong repo Fedora => lấy binary
-# chính thức từ GitHub Releases (google/osv-scanner), kiểm tra SHA256 rồi đặt vào /usr/local/bin.
-fedora_install_scanners() ( set -eo pipefail
-sudo dnf install -y glab gitleaks rclone
+# Tag của bản phát hành mới nhất trên GitHub (theo redirect, không cần API): gh_latest_tag owner/repo
+gh_latest_tag() {
+  local tag
+  tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest")"
+  tag="${tag##*/}"
+  [[ "$tag" == v* ]] || { echo "Không lấy được bản $1 mới nhất" >&2; return 1; }
+  echo "$tag"
+}
 
-local arch tag base tmp
+# Repo duo-apt chỉ có gói .deb. Fedora có sẵn bản mới của glab, lazygit, fzf, gitleaks, rclone, pipx trong
+# repo chính thức (pipx đã cài ở bước công cụ CLI). osv-scanner, actionlint không có trong repo Fedora =>
+# lấy binary chính thức từ GitHub Releases, kiểm tra SHA256 rồi đặt vào /usr/local/bin.
+fedora_install_scanners() ( set -eo pipefail
+sudo dnf install -y glab gitleaks rclone fzf
+dnf_install_known lazygit   # Fedora cũ có thể chưa có
+
+local arch tag base tmp file
 case "$(uname -m)" in
   x86_64) arch=amd64 ;; aarch64) arch=arm64 ;;
-  *) echo "osv-scanner không có bản cho $(uname -m)" >&2; exit 1 ;;
+  *) echo "osv-scanner/actionlint không có bản cho $(uname -m)" >&2; exit 1 ;;
 esac
-tag="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/google/osv-scanner/releases/latest)"
-tag="${tag##*/}"
-[[ "$tag" == v* ]] || { echo "Không lấy được bản osv-scanner mới nhất" >&2; exit 1; }
+tag="$(gh_latest_tag google/osv-scanner)"
 if [[ "$(osv-scanner --version 2>/dev/null | awk 'NR==1 {print "v"$NF}')" == "$tag" ]]; then
   echo "osv-scanner $tag đã là bản mới nhất"
 else
@@ -196,10 +207,28 @@ else
   rm -rf "$tmp"
 fi
 
+tag="$(gh_latest_tag rhysd/actionlint)"
+if [[ "$(actionlint -version 2>/dev/null | sed -n 1p)" == "${tag#v}" ]]; then
+  echo "actionlint $tag đã là bản mới nhất"
+else
+  base="https://github.com/rhysd/actionlint/releases/download/$tag"
+  file="actionlint_${tag#v}_linux_$arch.tar.gz"
+  tmp="$(mktemp -d)"
+  curl -fsSL --retry 3 -o "$tmp/$file" "$base/$file"
+  curl -fsSL --retry 3 -o "$tmp/SHA256SUMS" "$base/actionlint_${tag#v}_checksums.txt"
+  ( cd "$tmp" && grep " $file\$" SHA256SUMS | sha256sum -c - )
+  tar -xzf "$tmp/$file" -C "$tmp" actionlint
+  sudo install -m 0755 "$tmp/actionlint" /usr/local/bin/actionlint
+  rm -rf "$tmp"
+fi
+
 glab --version
 gitleaks version
 osv-scanner --version | head -1
 rclone version | head -1
+fzf --version
+actionlint -version | sed -n 1p
+enable_fzf_zsh
 )
 
 # Theo hướng dẫn chính thức: https://trivy.dev/latest/getting-started/installation/ (RHEL/CentOS)

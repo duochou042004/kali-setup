@@ -3,7 +3,7 @@
 [![CI](https://github.com/duochou042004/kali-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/duochou042004/kali-setup/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/duochou042004/kali-setup)](https://github.com/duochou042004/kali-setup/releases/latest)
 
-Setup developer chuẩn sau khi cài mới Kali Linux (Java/SDKMAN, .NET 10, Node 26 LTS/nvm + pnpm, gh, glab, security scanner (gitleaks, osv-scanner, Semgrep, Trivy), WARP, Podman/Docker, fcitx5...).
+Setup developer chuẩn sau khi cài mới Kali Linux (Java/SDKMAN, .NET 10, Node 26 LTS/nvm + pnpm, gh, glab, lazygit, fzf, actionlint, security scanner (gitleaks, osv-scanner, Semgrep, Trivy), WARP, Podman/Docker, fcitx5...).
 
 Hỗ trợ **Kali** (chuẩn gốc), **Ubuntu**, **Debian** và **Fedora** — script tự nhận diện distro qua `/etc/os-release`.
 Fedora (họ RPM/dnf) dùng các bước riêng trong [fedora-setup.sh](fedora-setup.sh) nhưng cho **kết quả giống Debian**
@@ -34,7 +34,7 @@ Thay `main` bằng tag (xem [Releases](https://github.com/duochou042004/kali-set
 `install.sh` của tag nào tự lấy `kali-setup.sh` + `dotfiles/` của đúng tag đó:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/v1.5.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/duochou042004/kali-setup/v1.7.0/install.sh | bash
 ```
 
 Mỗi GitHub Release có sẵn lệnh cài kèm checksum (`KALI_SETUP_SHA256`) và file `SHA256SUMS`.
@@ -87,9 +87,10 @@ Xong sẽ có tiếng bíp + thông báo desktop (`notify-send`, nếu có). T�
 | | Kali | Debian | Ubuntu | Fedora |
 |---|---|---|---|---|
 | Chuẩn bị môi trường | — (đã có sẵn) | cài gói nền + zsh kiểu Kali | cài gói nền + zsh kiểu Kali | cài gói nền + zsh kiểu Kali (dnf) |
+| git, curl, shellcheck, wl-clipboard | repo Kali (rolling) | **trixie-backports** ([xem dưới](#debian-backports)) | repo Ubuntu | repo Fedora |
 | .NET 10 | repo Microsoft `debian/13` | repo Microsoft `debian/<VERSION_ID>` | gói Ubuntu / `ppa:dotnet/backports` | gói Fedora `dotnet-sdk-10.0` |
 | gh | repo cli.github.com | như Kali | như Kali | repo `gh-cli` (dnf5) |
-| glab, gitleaks, osv-scanner, rclone, pipx | repo **duo-apt** ([xem dưới](#glab--security-scanner-repo-duo-apt)) | như Kali | như Kali | gói Fedora; osv-scanner từ GitHub Releases |
+| glab, lazygit, fzf, actionlint, gitleaks, osv-scanner, rclone, pipx | repo **duo-apt** ([xem dưới](#glab-lazygit-fzf-scanner-repo-duo-apt)) | như Kali | như Kali | gói Fedora; osv-scanner, actionlint từ GitHub Releases |
 | Semgrep / Trivy | `pipx install semgrep` / repo Trivy (deb) | như Kali | như Kali | như Kali / repo Trivy (rpm) |
 | Repo WARP | `trixie` | codename (fallback `trixie`) | codename (fallback `noble`) | `rpm/<VERSION_ID>` (fallback bản Fedora gần nhất) |
 | Container | Podman | **hỏi: Podman hoặc Docker** | Podman | Podman (bản mới của Fedora) |
@@ -98,8 +99,11 @@ Xong sẽ có tiếng bíp + thông báo desktop (`notify-send`, nếu có). T�
 | Gỡ Java/.NET 6 cũ | gỡ (Kali có sẵn) | chỉ gỡ gói đang cài, không có thì bỏ qua | chỉ gỡ gói đang cài, không có thì bỏ qua | chỉ gỡ gói đang cài, không có thì bỏ qua |
 | GNOME extension + tweak | — (đã có sẵn) | cài + bật như Kali ([xem dưới](#gnome-giống-kali-debian-fedora)) | — (dùng bộ của Ubuntu) | như Debian (trừ DING, Extension Manager) |
 
-Công cụ CLI: `wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck` (pipx lấy từ duo-apt)
-(Fedora: `wl-clipboard xclip python3-jsonschema python-unversioned-command python3-pip ShellCheck pipx`).
+Công cụ CLI: `wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck python3-yaml yamllint qemu-user-static` (pipx lấy từ duo-apt)
+(Fedora: `wl-clipboard xclip python3-jsonschema python-unversioned-command python3-pip ShellCheck pipx python3-pyyaml yamllint qemu-user-static`).
+
+`qemu-user-static` để chạy binary/container kiến trúc khác (vd `docker run --platform linux/arm64 ...`). Kali và Ubuntu 26.04
+đã bỏ gói này → script cài `qemu-user qemu-user-binfmt` thay thế (lệnh là `qemu-aarch64`, không có đuôi `-static`).
 
 Trên Ubuntu/Debian/Fedora, bước **"Chuẩn bị môi trường giống Kali"** chạy đầu tiên:
 
@@ -111,29 +115,57 @@ Trên Ubuntu/Debian/Fedora, bước **"Chuẩn bị môi trường giống Kali"
 
 Nếu bước này lỗi, script dừng luôn (các bước sau phụ thuộc vào nó).
 
+Riêng Debian, ngay sau đó là bước **"Bật Debian backports..."** ([xem dưới](#debian-backports)).
+
 Tiếp theo là bước **"Cài công cụ CLI"** (chạy trên cả Kali, vì Kali cài mới cũng thiếu `wl-clipboard`, `shellcheck`...): kiểm tra và cài gói còn thiếu trong
-`wl-clipboard xclip python3-jsonschema python-is-python3 python3-pip python3-venv shellcheck`
+danh sách ở trên
 (`wl-copy`/`xclip` cho clipboard Wayland/X11; giống Kali: `python` trỏ tới `python3`, có `pip`/`pip3` và `python -m venv`).
 
-### glab + security scanner (repo duo-apt)
+### Debian backports
 
-Kali/Debian/Ubuntu: `glab`, `gitleaks`, `osv-scanner`, `rclone`, `pipx` lấy từ repo apt riêng **duo-apt**
-(thay WakeMeOps của bản cũ; `pipx` của Debian/Kali khá cũ). Bước **"Cài glab, gitleaks, osv-scanner, rclone, pipx"**:
+Gói trong Debian stable bị đóng băng từ lúc phát hành (Debian 13: git 2.47, curl 8.14). `<codename>-backports` là kho
+chính thức của Debian, chứa gói mới từ nhánh testing được build lại cho stable. Bước
+**"Bật Debian backports + nâng git, curl, shellcheck..."** chạy ngay sau bước chuẩn bị môi trường để các bước sau dùng luôn bản mới:
+
+1. Thêm `/etc/apt/sources.list.d/debian-backports.sources`. Máy đã tự thêm backports từ trước thì dùng luôn, không khai báo trùng.
+2. Chỉ nâng các gói sau (`apt install -t trixie-backports`): `git git-man curl libcurl4t64 libcurl3t64-gnutls shellcheck wl-clipboard`.
+
+apt để backports ở priority 100 nên **không gói nào khác tự nhảy sang backports** (trừ thư viện mà các gói trên cần, vd HTTP/3 của curl); các gói đã lấy từ đó thì `apt upgrade`
+vẫn nâng tiếp. Script cố ý không nâng những thứ dưới đây, cần thì tự chọn (backports nhận bản vá bảo mật chậm hơn
+stable, nên chỉ lấy gói thật sự cần):
+
+| Cần gì | Lệnh |
+|---|---|
+| Phần cứng mới (kernel + driver GPU) | `sudo apt install -t trixie-backports linux-image-amd64 mesa-vulkan-drivers libgl1-mesa-dri` |
+| Máy ảo QEMU/KVM mới (thay luôn `qemu-user-static` bằng `qemu-user` 11.x) | `sudo apt install -t trixie-backports qemu-system-x86` |
+| Công cụ build, terminal | `sudo apt install -t trixie-backports cmake golang-go tmux` |
+| Xem các gói đang cài từ backports | `dpkg -l \| grep '~bpo'` |
+
+**Podman không có trong trixie-backports** (vẫn 5.4.x) → muốn bản mới thì chọn [Docker](#podman-hoặc-docker-debian).
+
+### glab, lazygit, fzf, scanner (repo duo-apt)
+
+Kali/Debian/Ubuntu: `glab`, `lazygit`, `fzf`, `actionlint`, `gitleaks`, `osv-scanner`, `rclone`, `pipx` lấy từ repo apt riêng
+**duo-apt** (thay WakeMeOps của bản cũ; `pipx`, `lazygit`, `fzf` của Debian khá cũ, `actionlint` thì distro không có).
+Bước **"Cài glab, lazygit, fzf, actionlint, scanner, rclone, pipx"**:
 
 1. Tải khóa `duo-apt.asc`, kiểm tra file chứa **đúng một** khóa primary và fingerprint là
    `51EEBF678BE022FD727AD9DC5A4A644D537FC837` (apt tin **mọi** khóa trong file `Signed-By`, nên khóa lạ nối thêm
    cũng bị từ chối). Kiểm tra trên file tạm; sai => **MISMATCH**, xóa khóa + repo duo-apt, bước báo lỗi.
 2. Ghi `/etc/apt/keyrings/duo-apt.asc`, `/etc/apt/sources.list.d/duo-apt.sources` (suite `stable`, amd64/arm64).
-3. Ghim ưu tiên (`/etc/apt/preferences.d/duo-apt`, priority 990) để 5 gói này luôn lấy từ duo-apt thay vì bản
-   cùng tên của distro; sau khi cài, script kiểm tra từng gói đúng là bản của duo-apt.
+3. Ghim ưu tiên (`/etc/apt/preferences.d/duo-apt`, priority 990) để các gói này lấy từ duo-apt thay vì bản
+   cùng tên của distro; sau khi cài, script kiểm tra từng gói đúng là bản của duo-apt (máy đã cài sẵn bản distro
+   mới hơn thì giữ nguyên, không hạ cấp).
 4. Máy đã chạy bản cũ: gỡ repo WakeMeOps (`wakemeops.sources`/`.list` + khóa); `glab` được nâng lên bản duo-apt.
+5. Bật fzf trong `~/.zshrc` (`source <(fzf --zsh)`): **Ctrl+R** tìm lịch sử lệnh, **Ctrl+T** chọn file, **Alt+C** `cd`,
+   `**<Tab>` hoàn tất. Đã có dòng này thì không thêm lần nữa.
 
 Tiếp theo: **Semgrep** cài bằng `pipx install semgrep` — dùng pipx của duo-apt, cài vào `~/.local/bin` của user
 (chạy lại script thì `pipx upgrade semgrep`). **Trivy** theo hướng dẫn chính thức (repo
 `aquasecurity.github.io/trivy-repo`, deb `generic main` / rpm); Kali có gói `trivy` riêng nên `trivy` được ghim vào repo Aqua.
 
-Fedora không dùng được repo apt: `glab gitleaks rclone pipx` có bản mới trong repo Fedora; `osv-scanner` không có
-trong repo Fedora nên lấy binary chính thức từ GitHub Releases (kiểm tra `SHA256SUMS`) vào `/usr/local/bin`.
+Fedora không dùng được repo apt: `glab lazygit fzf gitleaks rclone pipx` có bản mới trong repo Fedora; `osv-scanner` và
+`actionlint` không có trong repo Fedora nên lấy binary chính thức từ GitHub Releases (kiểm tra SHA-256) vào `/usr/local/bin`.
 
 ### Node.js + pnpm
 
